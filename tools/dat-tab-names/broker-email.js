@@ -205,28 +205,26 @@
     const num = (x) => (x !== "" && x != null && isFinite(+x) ? Number(x).toLocaleString("en-US") : "");
     const origin = pick(info.origin, d.origin), dest = pick(info.destination, d.destination);
     const miles = pick(info.miles, d.miles), dho = pick(info.dho, d.dho);
-    const rate = pick(info.rate, d.rate), weight = pick(info.weight, d.weight), length = pick(info.length, d.length);
-    const equip = pick(info.equipment, d.equipment), broker = pick(info.name, d.name);
-    const date = info.date ? fmtDate(info.date) : d.date || "";
-    const shownEmail = (scope?.textContent || "").match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0] || "";
-    const email = pick(info.email, shownEmail);
-    const tel = scope?.querySelector('a[href^="tel:"]')?.getAttribute("href")?.slice(4).split(/[;,?]/)[0] || "";
-    const phone = pick(info.phone, tel);
-    const rpm = rate && miles && +miles > 0 ? ` ($${(rate / miles).toFixed(2)}/mi)` : "";
+    const rate = pick(info.rate, d.rate);
+    // Total = millas vacías hasta el pickup + millas cargadas; $/mile sobre el total
+    const total = miles !== "" && miles != null ? (+miles || 0) + (+dho || 0) : "";
+    const rpm = rate && total > 0 ? `$${(rate / total).toFixed(2)}` : "N/A";
     const lines = [
-      `${origin || "?"} → ${dest || "?"}`,
-      [date && `Pickup: ${date}`, miles && `${num(miles)} mi`, dho !== "" && dho != null && `DH-O: ${num(dho)} mi`].filter(Boolean).join(" | "),
-      [equip && `Equipment: ${equip}`, weight && `${num(weight)} lbs`, length && `${length} ft`, info.fullPartial].filter(Boolean).join(" | "),
-      `Rate: ${rate ? `$${num(rate)}${rpm}` : "N/A"}`,
-      [broker && `Broker: ${broker}`, info.mc && `MC ${info.mc}`].filter(Boolean).join(" | "),
-      [phone && `Phone: ${phone}`, email && `Email: ${email}`].filter(Boolean).join(" | "),
-      info.ref && `Ref: ${info.ref}`,
+      "Load",
+      "",
+      `From: ${origin}`,
+      `To: ${dest}`,
+      `DH-O: ${dho !== "" && dho != null ? `${num(dho)} mi` : ""}`,
+      `Loaded Miles: ${miles ? `${num(miles)} mi` : ""}`,
+      `Total Miles: ${total !== "" ? `${num(total)} mi` : ""}`,
+      `Rate: ${rate ? `$${num(rate)}` : "N/A"}`,
+      `$/Miles: ${rpm}`,
     ];
-    return lines.filter(Boolean).join("\n");
+    return lines.join("\n");
   }
   async function copyLoad(btn, pid, scope) {
     const text = loadText(pid, scope);
-    if (!text || text.startsWith("? → ?")) { toast("No tengo los datos de esta carga. Recarga DAT (F5) y vuelve a intentar.", 5000); return; }
+    if (!/From: \S/.test(text) || !/To: \S/.test(text)) { toast("No tengo los datos de esta carga. Recarga DAT (F5) y vuelve a intentar.", 5000); return; }
     try { await navigator.clipboard.writeText(text); }
     catch {
       const ta = document.createElement("textarea");
