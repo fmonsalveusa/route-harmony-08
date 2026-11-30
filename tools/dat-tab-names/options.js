@@ -75,8 +75,10 @@ for (const id of ["subject", "body"]) {
   $(id).addEventListener("input", preview);
 }
 
+// La plantilla y el envío se guardan en ESTA computadora (cada una puede tener su propio texto para
+// que Gmail no vea siempre el mismo email). Solo la clave de Dispatch Up se sincroniza.
 $("save").addEventListener("click", async () => {
-  await chrome.storage.sync.set({
+  await chrome.storage.local.set({
     emailCfg: {
       mode: mode(), from: $("from").value.trim(), sendFrom: $("sendFrom").value, fromName: $("fromName").value.trim(),
       subject: $("subject").value, body: $("body").value,
@@ -103,4 +105,6 @@ $("test").addEventListener("click", async () => {
 Promise.all([chrome.storage.sync.get("duKey"), chrome.storage.local.get("duKey")])
   .then(([s, l]) => { $("key").value = s.duKey || l.duKey || ""; });
 
-chrome.storage.sync.get("emailCfg").then(({ emailCfg }) => fill({ ...DU_EMAIL_DEFAULTS, mode: "direct", ...(emailCfg || {}) }));
+// Antes (≤1.15.2) se guardaba sincronizada: si esta computadora aún no tiene la suya, parte de esa
+Promise.all([chrome.storage.local.get("emailCfg"), chrome.storage.sync.get("emailCfg")])
+  .then(([l, s]) => fill({ ...DU_EMAIL_DEFAULTS, mode: "direct", ...(l.emailCfg || s.emailCfg || {}) }));

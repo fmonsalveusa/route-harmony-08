@@ -60,7 +60,8 @@
   }
 
   async function build(info, fallbackEmail, pid, forceTo = false) {
-    const { emailCfg } = await chrome.storage.sync.get("emailCfg");
+    // Plantilla de ESTA computadora; si aún no guardó una, la sincronizada de antes (≤1.15.2)
+    const emailCfg = (await chrome.storage.local.get("emailCfg")).emailCfg || (await chrome.storage.sync.get("emailCfg")).emailCfg;
     const cfg = { ...DU_EMAIL_DEFAULTS, mode: "direct", ...(emailCfg || {}) };
     const d = rowData(pid);
     const pick = (a, b) => (a !== undefined && a !== null && a !== "" ? a : b || "");
