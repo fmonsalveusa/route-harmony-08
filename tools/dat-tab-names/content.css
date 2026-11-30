@@ -220,3 +220,8 @@
 .du-mkt-ico.du-mkt-cold2 svg { fill: #ea4335; }
 .du-mkt-ico.du-mkt-cold3 svg { fill: #a50e0e; }
 .du-mkt-ico.du-mkt-stale { opacity: .4; }
+
+/* ⧉ Copiar detalles de la carga */
+.du-mail.du-copy { color: #444746; }
+.du-mail.du-copy.du-copy-ok { color: #188038; border-color: #188038; background: #e6f4ea; }
+.contacts__email > .du-copy, .company-name > .du-copy { margin-left: 6px; }

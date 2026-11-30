@@ -4,6 +4,14 @@
 (() => {
   const all = new Map(); // postingId → { postingId, name, mc, dot }
   const num = (n) => (typeof n === "number" && isFinite(n) ? n : typeof n === "string" && n.trim() && isFinite(+n) ? +n : null);
+  // Primer teléfono (10+ dígitos) dentro del contacto del broker, sea cual sea su forma
+  const phoneIn = (v, depth = 0) => {
+    if (v == null || depth > 5) return "";
+    if (typeof v === "string") return !v.includes("@") && /^\+?[\d\s().-]{10,}$/.test(v.trim()) ? v.trim() : "";
+    if (typeof v !== "object") return "";
+    for (const x of Object.values(v)) { const r = phoneIn(x, depth + 1); if (r) return r; }
+    return "";
+  };
   const place = (p) => (p ? [p.city, p.stateProv].filter(Boolean).join(", ") : "");
   const publish = (text) => {
     // Las cargas nuevas que DAT agrega solas a la lista llegan en otra consulta que a veces no trae
@@ -27,6 +35,7 @@
           // Datos para el email al broker
           email: v.posterInfo?.contact?.email ||
             (v.posterInfo?.contactMethods || []).map((c) => c?.value?.emailAddress).find(Boolean) || "",
+          phone: phoneIn([v.posterInfo?.contact, v.posterInfo?.contactMethods]),
           origin: place(a.origin),
           destination: place(a.destination),
           // Para pintar el mercado de la ciudad destino (market-chip.js)

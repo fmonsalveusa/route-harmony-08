@@ -162,7 +162,7 @@
       if (pid) sentAt.set(pid, now);
       markSent(btn, now);
       // El mismo envío se marca en la fila y en el detalle de esa carga
-      if (pid) for (const b of document.querySelectorAll(`.du-mail[data-pid="${CSS.escape(pid)}"]`)) if (b !== btn) markSent(b, now);
+      if (pid) for (const b of document.querySelectorAll(`.du-mail:not(.du-copy)[data-pid="${CSS.escape(pid)}"]`)) if (b !== btn) markSent(b, now);
       btn.classList.add("du-mail-pop");
       setTimeout(() => btn.classList.remove("du-mail-pop"), 600);
       toast(`✓ Email enviado a <b>${esc(to)}</b>`);
@@ -194,6 +194,59 @@
         if (sentAt.has(id)) for (const b of btns) if (b.isConnected && b.dataset.pid === id) markSent(b, sentAt.get(id));
       }
     }, 400);
+  }
+
+
+  // ---- Copiar los detalles de la carga (botón ⧉ en cada fila y "⧉ Copiar" en el detalle) ----
+  function loadText(pid, scope) {
+    const info = (pid && postings.get(pid)) || {};
+    const d = rowData(pid);
+    const pick = (a, b) => (a !== undefined && a !== null && a !== "" ? a : b || "");
+    const num = (x) => (x !== "" && x != null && isFinite(+x) ? Number(x).toLocaleString("en-US") : "");
+    const origin = pick(info.origin, d.origin), dest = pick(info.destination, d.destination);
+    const miles = pick(info.miles, d.miles), dho = pick(info.dho, d.dho);
+    const rate = pick(info.rate, d.rate), weight = pick(info.weight, d.weight), length = pick(info.length, d.length);
+    const equip = pick(info.equipment, d.equipment), broker = pick(info.name, d.name);
+    const date = info.date ? fmtDate(info.date) : d.date || "";
+    const shownEmail = (scope?.textContent || "").match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0] || "";
+    const email = pick(info.email, shownEmail);
+    const tel = scope?.querySelector('a[href^="tel:"]')?.getAttribute("href")?.slice(4).split(/[;,?]/)[0] || "";
+    const phone = pick(info.phone, tel);
+    const rpm = rate && miles && +miles > 0 ? ` ($${(rate / miles).toFixed(2)}/mi)` : "";
+    const lines = [
+      `${origin || "?"} → ${dest || "?"}`,
+      [date && `Pickup: ${date}`, miles && `${num(miles)} mi`, dho !== "" && dho != null && `DH-O: ${num(dho)} mi`].filter(Boolean).join(" | "),
+      [equip && `Equipment: ${equip}`, weight && `${num(weight)} lbs`, length && `${length} ft`, info.fullPartial].filter(Boolean).join(" | "),
+      `Rate: ${rate ? `$${num(rate)}${rpm}` : "N/A"}`,
+      [broker && `Broker: ${broker}`, info.mc && `MC ${info.mc}`].filter(Boolean).join(" | "),
+      [phone && `Phone: ${phone}`, email && `Email: ${email}`].filter(Boolean).join(" | "),
+      info.ref && `Ref: ${info.ref}`,
+    ];
+    return lines.filter(Boolean).join("\n");
+  }
+  async function copyLoad(btn, pid, scope) {
+    const text = loadText(pid, scope);
+    if (!text || text.startsWith("? → ?")) { toast("No tengo los datos de esta carga. Recarga DAT (F5) y vuelve a intentar.", 5000); return; }
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.cssText = "position:fixed;opacity:0";
+      document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    }
+    btn.classList.add("du-copy-ok");
+    setTimeout(() => btn.classList.remove("du-copy-ok"), 1200);
+    toast(`✓ Copiado<br><span style="white-space:pre-line;font-size:12px;opacity:.85">${esc(text)}</span>`, 3500);
+  }
+  function makeCopy(pid, row, scopeFn) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = row ? "du-mail du-mail-row du-copy" : "du-mail du-copy";
+    if (pid) b.dataset.pid = pid;
+    b.innerHTML = row ? "⧉" : '<span aria-hidden="true">⧉</span> Copiar';
+    b.title = "Copiar los detalles de la carga";
+    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); copyLoad(b, b.dataset.pid, scopeFn()); });
+    b.addEventListener("mousedown", (e) => e.stopPropagation());
+    return b;
   }
 
   function makeBtn(pid, row) {
@@ -229,7 +282,7 @@
       if (!nameBox || !comp.querySelector(".compliance-number")) continue;
       const scope = comp.closest("dat-load-details") || comp;
       const target = scope.querySelector(".contacts__email") || nameBox;
-      let btn = scope.querySelector(".du-mail:not(.du-mail-row)");
+      let btn = scope.querySelector(".du-mail:not(.du-mail-row):not(.du-copy)");
       if (!btn) {
         const pid = scope.querySelector("[posting-id]")?.getAttribute("posting-id");
         btn = makeBtn(pid, false);
@@ -237,6 +290,11 @@
         refreshSent(pid, btn);
       }
       if (btn.parentElement !== target) target.append(btn);
+      const dpid = scope.querySelector("[posting-id]")?.getAttribute("posting-id") || "";
+      let cp = scope.querySelector(".du-copy:not(.du-mail-row)");
+      if (cp && cp.dataset.pid !== dpid) { cp.remove(); cp = null; }
+      if (!cp) cp = makeCopy(dpid, false, () => scope);
+      if (cp.nextSibling !== btn) btn.before(cp);
     }
     // Lista de cargas: ✉ pequeño al lado del contacto, solo si la carga tiene email del broker
     for (const link of document.querySelectorAll('dat-result-row connected-email-contact-link[data-test="load-contact-cell"]')) {
@@ -245,7 +303,7 @@
       const email = (postings.get(pid)?.email || link.getAttribute("recipient-email") ||
         (link.getAttribute("href-value") || "").replace(/^mailto:/, "")).trim();
       const has = /@/.test(email);
-      let btn = box.querySelector(":scope > .du-mail-row");
+      let btn = box.querySelector(":scope > .du-mail-row:not(.du-copy)");
       // La lista recicla filas al hacer scroll: si la fila ahora es otra carga, se rehace
       if (btn && (btn.dataset.pid !== pid || !has)) { btn.remove(); btn = null; }
       if (btn || !has) continue;
@@ -256,6 +314,17 @@
       btn.addEventListener("mousedown", (e) => e.stopPropagation());
       link.after(btn);
       refreshSent(pid, btn);
+    }
+    // Lista de cargas: ⧉ en cada fila (con o sin email), a la derecha del contacto
+    for (const cell of document.querySelectorAll('dat-result-row [data-test="load-contact-cell"]')) {
+      const row = cell.closest("dat-result-row");
+      const pid = cell.getAttribute("posting-id") || row.querySelector("[posting-id]")?.getAttribute("posting-id") || "";
+      const box = cell.parentElement;
+      let cp = box.querySelector(":scope > .du-copy");
+      if (cp && cp.dataset.pid !== pid) { cp.remove(); cp = null; }
+      if (cp || !pid) continue;
+      cp = makeCopy(pid, true, () => row);
+      (box.querySelector(":scope > .du-mail-row:not(.du-copy)") || cell).after(cp);
     }
     // Detalle de la carga: ✉ al lado de cada email que el broker escribió en COMMENTS
     for (const notes of document.querySelectorAll('[data-test="comments-container"] .notes-contents')) {
