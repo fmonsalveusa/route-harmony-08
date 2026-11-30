@@ -6,6 +6,8 @@ import { FileText, ExternalLink, Loader2 } from 'lucide-react';
 import { formatDate } from '@/lib/dateUtils';
 import { formatPhone } from '@/lib/phoneUtils';
 import { supabase } from '@/integrations/supabase/client';
+import { useCompanies } from '@/hooks/useCompanies';
+import { AGAR_COMPANY_ID, isInactiveCompany } from '@/lib/leasingVisibility';
 
 interface DriverDetailDialogProps {
   open: boolean;
@@ -34,6 +36,9 @@ const docFields = [
 ];
 
 export function DriverDetailDialog({ open, onOpenChange, driver, truckLabel, dispatcherName, getDocSignedUrl }: DriverDetailDialogProps) {
+  // Leasings de compañías inactivas (AG-AR, etc.) no se muestran
+  const { companies: companiesList } = useCompanies();
+  const agarInactive = isInactiveCompany(companiesList, AGAR_COMPANY_ID);
   const [loadingDoc, setLoadingDoc] = useState<string | null>(null);
   const [leasingDocs, setLeasingDocs] = useState<Array<{ id: string; company_name: string; file_url: string }>>([]);
   const [leasingLoading, setLeasingLoading] = useState(false);
@@ -43,7 +48,7 @@ export function DriverDetailDialog({ open, onOpenChange, driver, truckLabel, dis
     setLeasingLoading(true);
     supabase
       .from('driver_leasing_agreements' as any)
-      .select('id, company_name, file_url')
+      .select('id, company_id, company_name, file_url')
       .eq('driver_id', driver.id)
       .order('company_name')
       .then(({ data, error }) => {
@@ -197,7 +202,7 @@ export function DriverDetailDialog({ open, onOpenChange, driver, truckLabel, dis
               })}
 
               {/* Legacy leasing fields (drivers onboarded before dynamic system) */}
-              {(driver as any).leasing_agreement_url && (
+              {(driver as any).leasing_agreement_url && !agarInactive && (
                 <div className="flex items-center gap-3 p-2 border rounded-md text-sm">
                   <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
                   <span className="font-medium flex-1">Leasing Agreement</span>
@@ -231,7 +236,8 @@ export function DriverDetailDialog({ open, onOpenChange, driver, truckLabel, dis
                   <Loader2 className="h-3 w-3 animate-spin" /> Loading leasing agreements...
                 </div>
               )}
-              {!leasingLoading && leasingDocs.filter(doc => ![(driver as any).leasing_agreement_url, (driver as any).leasing_agreement_venco_url, (driver as any).leasing_agreement_58_url].includes(doc.file_url)).map(doc => (
+              {!leasingLoading && leasingDocs.filter(doc => ![(driver as any).leasing_agreement_url, (driver as any).leasing_agreement_venco_url, (driver as any).leasing_agreement_58_url].includes(doc.file_url)
+                && !isInactiveCompany(companiesList, (doc as any).company_id, doc.company_name)).map(doc => (
                 <div key={doc.id} className="flex items-center gap-3 p-2 border rounded-md text-sm">
                   <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
                   <span className="font-medium flex-1">Leasing Agreement ({doc.company_name})</span>

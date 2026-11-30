@@ -38,11 +38,24 @@ export async function collectSignedDocs(sb: any, kind: "driver" | "investor", id
       .select("leasing_agreement_url, leasing_agreement_58_url, leasing_agreement_venco_url, form_w9_url, service_agreement_url")
       .eq("id", id).maybeSingle();
     if (!d) return docs;
+    // Leasings de compañías inactivas (AG-AR, etc.) no se incluyen; el archivo sigue guardado
+    const { data: cos } = await sb.from("companies").select("id, name, status");
+    const norm = (s: unknown) => String(s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const inactive = (cid?: string | null, cname?: string | null) => {
+      const list = (cos as any[]) || [];
+      const byId = cid ? list.find((c) => c.id === cid) : undefined;
+      if (byId) return byId.status === "inactive";
+      const n = norm(cname);
+      const byName = n ? list.find((c) => norm(c.name) === n || norm(c.name).startsWith(n) || n.startsWith(norm(c.name))) : undefined;
+      return byName?.status === "inactive";
+    };
     add("leasing_agreement_58_url", "Leasing Agreement - 58 Logistics", d.leasing_agreement_58_url);
-    add("leasing_agreement_url", "Leasing Agreement - AG-AR", d.leasing_agreement_url);
+    if (!inactive("789196fd-825a-45ea-b9e2-6da6bc189b10")) add("leasing_agreement_url", "Leasing Agreement - AG-AR", d.leasing_agreement_url);
     add("leasing_agreement_venco_url", "Leasing Agreement - VENCO", d.leasing_agreement_venco_url);
-    const { data: extra } = await sb.from("driver_leasing_agreements").select("id, company_name, file_url").eq("driver_id", id);
-    for (const l of (extra as any[]) || []) add(`leasing:${l.id}`, `Leasing Agreement - ${l.company_name}`, l.file_url);
+    const { data: extra } = await sb.from("driver_leasing_agreements").select("id, company_id, company_name, file_url").eq("driver_id", id);
+    for (const l of (extra as any[]) || []) {
+      if (!inactive(l.company_id, l.company_name)) add(`leasing:${l.id}`, `Leasing Agreement - ${l.company_name}`, l.file_url);
+    }
     add("form_w9_url", "Form W9", d.form_w9_url);
     add("service_agreement_url", "Service Agreement", d.service_agreement_url);
   } else {

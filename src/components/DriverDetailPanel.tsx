@@ -18,6 +18,8 @@ import { format } from 'date-fns';
 import { DocCardGrid } from '@/components/DocCardGrid';
 import { SendDriverDocsDialog } from '@/components/SendDriverDocsDialog';
 import { getTenantId } from '@/hooks/useTenantId';
+import { useCompanies } from '@/hooks/useCompanies';
+import { AGAR_COMPANY_ID, isInactiveCompany } from '@/lib/leasingVisibility';
 
 const DRIVER_STATUS: Record<string, { label: string; cls: string }> = {
   available: { label: 'AVAILABLE', cls: 'bg-[#188038]' },
@@ -46,6 +48,7 @@ interface Props {
 }
 
 export function DriverDetailPanel({ driver, truckLabel, dispatcherName, getDocSignedUrl, truck, onUpdateDriver }: Props) {
+  const { companies: companiesList } = useCompanies();
   const { data: eldStatus = {} } = useEldStatus();
   const { role, profile } = useAuth();
   const canSeeTax = role === 'admin' || role === 'master_admin' || role === 'accounting' || profile?.is_master_admin === true;
@@ -82,7 +85,7 @@ export function DriverDetailPanel({ driver, truckLabel, dispatcherName, getDocSi
     setLeasingLoading(true);
     supabase
       .from('driver_leasing_agreements' as any)
-      .select('id, company_name, file_url')
+      .select('id, company_id, company_name, file_url')
       .eq('driver_id', driver.id)
       .order('company_name')
       .then(({ data, error }) => {
@@ -175,7 +178,7 @@ export function DriverDetailPanel({ driver, truckLabel, dispatcherName, getDocSi
   const refreshLeasingDocs = () => {
     supabase
       .from('driver_leasing_agreements' as any)
-      .select('id, company_name, file_url')
+      .select('id, company_id, company_name, file_url')
       .eq('driver_id', driver.id)
       .order('company_name')
       .then(({ data }) => setLeasingDocs((data as any) || []));
@@ -241,6 +244,8 @@ export function DriverDetailPanel({ driver, truckLabel, dispatcherName, getDocSi
   };
 
   const d = driver as any;
+  // Leasings de compañías inactivas (AG-AR, etc.) no se muestran
+  const agarInactive = isInactiveCompany(companiesList, AGAR_COMPANY_ID);
   const status = DRIVER_STATUS[driver.status] ?? { label: String(driver.status ?? '').toUpperCase(), cls: 'bg-[#5f6368]' };
   const mask = (v: any) => (v ? (canSeeTax ? String(v) : `****${String(v).slice(-4)}`) : '—');
   const docs = [
@@ -254,10 +259,11 @@ export function DriverDetailPanel({ driver, truckLabel, dispatcherName, getDocSi
         ...(isTermination && url ? { onDelete: handleDeleteTerminationLetter } : {}),
       };
     }),
-    ...(d.leasing_agreement_url ? [{ key: 'leasing_agreement_url', label: 'Leasing Agreement', url: d.leasing_agreement_url }] : []),
+    ...(d.leasing_agreement_url && !agarInactive ? [{ key: 'leasing_agreement_url', label: 'Leasing Agreement', url: d.leasing_agreement_url }] : []),
     ...(d.leasing_agreement_venco_url ? [{ key: 'leasing_agreement_venco_url', label: 'Leasing (VENCO)', url: d.leasing_agreement_venco_url }] : []),
     ...(d.leasing_agreement_58_url ? [{ key: 'leasing_agreement_58_url', label: 'Leasing (58 Log)', url: d.leasing_agreement_58_url }] : []),
-    ...leasingDocs.filter(doc => ![d.leasing_agreement_url, d.leasing_agreement_venco_url, d.leasing_agreement_58_url].includes(doc.file_url)).map(doc => ({
+    ...leasingDocs.filter(doc => ![d.leasing_agreement_url, d.leasing_agreement_venco_url, d.leasing_agreement_58_url].includes(doc.file_url)
+      && !isInactiveCompany(companiesList, (doc as any).company_id, doc.company_name)).map(doc => ({
       key: doc.id,
       label: `Leasing (${doc.company_name})`,
       url: doc.file_url,
