@@ -18,6 +18,21 @@ Deno.serve(async (req) => {
   const token = req.headers.get("Authorization")?.replace("Bearer ", "");
   const { data: { user } } = token ? await sb.auth.getUser(token) : { data: { user: null } };
   if (!user) return json({ error: "Unauthorized" }, 401);
+  // App del driver: sus propios documentos firmados, con enlace de 1 hora para abrir el PDF
+  const reqBody = await req.clone().json().catch(() => ({}));
+  if (reqBody?.action === "mine") {
+    if (!user.email) return json({ docs: [] });
+    const { data: me } = await sb.from("drivers").select("id").ilike("email", user.email).limit(1).maybeSingle();
+    if (!me) return json({ docs: [] });
+    const docs = await collectSignedDocs(sb, "driver", me.id);
+    const out = [];
+    for (const d of docs) {
+      const { data } = await sb.storage.from("driver-documents").createSignedUrl(d.path, 3600);
+      if (data?.signedUrl) out.push({ key: d.key, label: d.label, url: data.signedUrl });
+    }
+    return json({ docs: out });
+  }
+
   const { data: roles } = await sb.from("user_roles").select("role").eq("user_id", user.id);
   const staff = ((roles as any[]) || []).some((r) => ["admin", "accounting", "dispatcher", "master_admin"].includes(r.role));
   if (!staff) return json({ error: "Unauthorized" }, 403);

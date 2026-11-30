@@ -5,6 +5,7 @@ import { Phone, Mail, FileText, Truck, Calendar, IdCard, HeartPulse, ShieldCheck
 import { ExpiryRing } from '@/components/detail/DetailTiles';
 import { CARD } from '@/components/driver-app/driverUi';
 import { PullToRefresh } from '@/components/driver-app/PullToRefresh';
+import { MyDocuments } from '@/components/driver-app/MyDocuments';
 import { useTheme } from 'next-themes';
 
 export default function DriverProfile() {
@@ -75,6 +76,9 @@ export default function DriverProfile() {
             {truck && <ExpiryRing lang="en" icon={ClipboardCheck} label="Annual inspection" date={truck.annual_inspection_expiry} />}
           </div>
         </div>
+
+        {/* Documentos firmados: Leasing, W9, Service Agreement */}
+        <MyDocuments />
 
         <div>
           <h2 className="text-sm font-medium text-[#444746] px-1 mb-2">Personal info</h2>
