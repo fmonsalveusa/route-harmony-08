@@ -225,3 +225,9 @@
 .du-mail.du-copy { color: #444746; }
 .du-mail.du-copy.du-copy-ok { color: #188038; border-color: #188038; background: #e6f4ea; }
 .contacts__email > .du-copy, .company-name > .du-copy { margin-left: 6px; }
+/* "Copiar" del detalle: naranja sólido, al lado derecho de la ciudad de pickup */
+.du-mail.du-copy:not(.du-mail-row) { background: #f57c00; border-color: #f57c00; color: #fff; height: 24px; padding: 0 10px; font-size: 12px; font-weight: 600; }
+.du-mail.du-copy:not(.du-mail-row):hover { background: #e65100; border-color: #e65100; }
+.du-mail.du-copy:not(.du-mail-row).du-copy-ok { background: #188038; border-color: #188038; color: #fff; }
+.route-origin .city > .du-copy { margin-left: 8px; vertical-align: middle; }
+.route-origin .city:has(> .du-copy) { white-space: nowrap; overflow: visible; }

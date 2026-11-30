@@ -210,7 +210,7 @@
     const total = miles !== "" && miles != null ? (+miles || 0) + (+dho || 0) : "";
     const rpm = rate && total > 0 ? `$${(rate / total).toFixed(2)}` : "N/A";
     const lines = [
-      "Load",
+      "LOAD DETAIL",
       "",
       `From: ${origin}`,
       `To: ${dest}`,
@@ -292,7 +292,10 @@
       let cp = scope.querySelector(".du-copy:not(.du-mail-row)");
       if (cp && cp.dataset.pid !== dpid) { cp.remove(); cp = null; }
       if (!cp) cp = makeCopy(dpid, false, () => scope);
-      if (cp.nextSibling !== btn) btn.before(cp);
+      // A la derecha de la ciudad de pickup (sección Trip); si DAT no la muestra, junto al ✉ Email
+      const pickCity = scope.querySelector(".route-info .route-origin .city");
+      if (pickCity) { if (cp.parentElement !== pickCity) pickCity.append(cp); }
+      else if (cp.nextSibling !== btn) btn.before(cp);
     }
     // Lista de cargas: ✉ pequeño al lado del contacto, solo si la carga tiene email del broker
     for (const link of document.querySelectorAll('dat-result-row connected-email-contact-link[data-test="load-contact-cell"]')) {
