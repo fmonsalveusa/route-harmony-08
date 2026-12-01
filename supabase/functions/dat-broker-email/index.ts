@@ -12,6 +12,8 @@ import { gmailAccounts } from "../_shared/gmail.ts";
 
 // Cuenta por defecto; la extensión puede elegir otra de las configuradas (BROKER_/EXTRA_GMAIL_ACCOUNTS)
 const FROM = "58logisticsllc@gmail.com";
+// Correo oficial al que responden los brokers, salga el email de la cuenta que salga
+const REPLY_TO = "58logisticsllc@gmail.com";
 const KNOWN_NAMES: Record<string, string> = { "58logisticsllc@gmail.com": "58 Logistics LLC" };
 
 const corsHeaders = {
@@ -118,7 +120,9 @@ Deno.serve(async (req) => {
       const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f1f1f">${
         esc(text).replace(/\r?\n/g, "<br>")
       }</div>`;
-      await sendMail(account, { fromName, to: [to], subject, text, html });
+      // Desde otra cuenta, los brokers responden igual al correo oficial (REPLY_TO)
+      const replyTo = account.user !== REPLY_TO ? REPLY_TO : undefined;
+      await sendMail(account, { fromName, to: [to], subject, text, html, replyTo });
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       await supabase.from("dat_broker_emails").insert({ ...row, status: "failed", error: error.slice(0, 500) });

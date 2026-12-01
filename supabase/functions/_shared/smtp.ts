@@ -20,6 +20,8 @@ export interface MailMessage {
   html?: string;
   inReplyTo?: string;
   references?: string;
+  /** Las respuestas van a este correo (p. ej. se envía desde una cuenta secundaria y se responde a la oficial) */
+  replyTo?: string;
   attachments?: MailAttachment[];
 }
 
@@ -148,6 +150,7 @@ export async function sendMail(account: { user: string; pass: string }, msg: Mai
       `From: ${from}`,
       `To: ${msg.to.map(sanitize).join(", ")}`,
       ...(msg.cc && msg.cc.length > 0 ? [`Cc: ${msg.cc.map(sanitize).join(", ")}`] : []),
+      ...(msg.replyTo ? [`Reply-To: ${sanitize(msg.replyTo)}`] : []),
       `Subject: ${encodeHeader(sanitize(msg.subject))}`,
       `Date: ${new Date().toUTCString()}`,
       `Message-ID: <${crypto.randomUUID()}@dispatch-up.com>`,
