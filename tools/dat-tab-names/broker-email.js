@@ -207,6 +207,7 @@
     const origin = pick(info.origin, d.origin), dest = pick(info.destination, d.destination);
     const miles = pick(info.miles, d.miles), dho = pick(info.dho, d.dho);
     const rate = pick(info.rate, d.rate);
+    const weight = String(pick(info.weight, d.weight)).replace(/[^\d.]/g, "");
     // Total = millas vacías hasta el pickup + millas cargadas; $/mile sobre el total
     const total = miles !== "" && miles != null ? (+miles || 0) + (+dho || 0) : "";
     const rpm = rate && total > 0 ? `$${(rate / total).toFixed(2)}` : "N/A";
@@ -218,6 +219,7 @@
       `DH-O: ${dho !== "" && dho != null ? `${num(dho)} mi` : ""}`,
       `Loaded Miles: ${miles ? `${num(miles)} mi` : ""}`,
       `Total Miles: ${total !== "" ? `${num(total)} mi` : ""}`,
+      `Weight: ${+weight > 0 ? `${Math.round(+weight)} lbs` : "N/A"}`,
       `Rate: ${rate ? `$${num(rate)}` : "N/A"}`,
       `$/Miles: ${rpm}`,
     ];
