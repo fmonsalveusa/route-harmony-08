@@ -102,7 +102,7 @@ export function StopPhotoGrid({
             ? `${selectedIds.length} seleccionada${selectedIds.length !== 1 ? 's' : ''} — marca en el orden de las páginas`
             : `${photos.length} foto${photos.length !== 1 ? 's' : ''}`}
         </p>
-        {onSavePdf && photos.length > 1 && (
+        {onSavePdf && photos.length > 0 && (
           selecting ? (
             <div className="flex items-center gap-1.5">
               <button
