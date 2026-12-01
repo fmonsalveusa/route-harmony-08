@@ -10,11 +10,19 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { sendMail } from "../_shared/smtp.ts";
 import { gmailAccounts } from "../_shared/gmail.ts";
 
-// Cuenta por defecto; la extensión puede elegir otra de las configuradas (BROKER_/EXTRA_GMAIL_ACCOUNTS)
-const FROM = "58logisticsllc@gmail.com";
-// Correo oficial al que responden los brokers, salga el email de la cuenta que salga
+// Cuenta de envío de DAT (2026-12-01): una cuenta aparte para que el volumen de DAT no bloquee la oficial.
+// La extensión puede elegir otra de las configuradas (BROKER_/EXTRA_GMAIL_ACCOUNTS), salvo la oficial.
+const FROM = "58logistics.loads@gmail.com";
+// Correo oficial: recibe las respuestas de los brokers (Reply-To) y lo usa el TMS (facturas, BOL/POD…).
+// No envía emails de DAT mientras haya otra cuenta configurada.
 const REPLY_TO = "58logisticsllc@gmail.com";
-const KNOWN_NAMES: Record<string, string> = { "58logisticsllc@gmail.com": "58 Logistics LLC" };
+const KNOWN_NAMES: Record<string, string> = { "58logisticsllc@gmail.com": "58 Logistics LLC", "58logistics.loads@gmail.com": "58 Logistics LLC" };
+// Cuentas que pueden mandar emails de DAT: todas menos la oficial (si es la única, se usa)
+const datAccounts = () => {
+  const all = gmailAccounts();
+  const rest = all.filter((a) => a.user !== REPLY_TO);
+  return rest.length ? rest : all;
+};
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -59,8 +67,9 @@ Deno.serve(async (req) => {
 
     // La extensión revisa al guardar la configuración que la cuenta esté lista
     if (body.action === "check") {
-      const accounts = gmailAccounts().map((a) => a.user);
-      return json({ ok: true, from: FROM, ready: accounts.includes(FROM), accounts });
+      const accounts = datAccounts().map((a) => a.user);
+      const from = accounts.includes(FROM) ? FROM : accounts[0];
+      return json({ ok: true, from, ready: !!from, accounts });
     }
 
     if (body.action !== "send") return json({ error: "Acción desconocida" }, 400);
@@ -71,9 +80,12 @@ Deno.serve(async (req) => {
     if (!EMAIL_RE.test(to)) return json({ error: "Email del broker no válido" }, 400);
     if (!subject || !text) return json({ error: "Falta el asunto o el mensaje" }, 400);
 
-    const wanted = String(body.from || FROM).trim().toLowerCase();
-    const all = gmailAccounts();
-    if (!all.some((a) => a.user === wanted)) return json({ error: `La cuenta ${wanted} no está configurada para enviar (falta su App Password)` }, 400);
+    const all = datAccounts();
+    const def = all.some((a) => a.user === FROM) ? FROM : all[0]?.user;
+    if (!def) return json({ error: "No hay ninguna cuenta de Gmail configurada para enviar" }, 400);
+    // La extensión pudo guardar la oficial (o una que ya no existe): se usa la de DAT
+    let wanted = String(body.from || def).trim().toLowerCase();
+    if (!all.some((a) => a.user === wanted)) wanted = def;
 
     // Uso de cada cuenta (todo el tenant): última hora, últimas 24 h y si Gmail la frenó hace poco
     const since = new Date(Date.now() - 86400_000).toISOString();
