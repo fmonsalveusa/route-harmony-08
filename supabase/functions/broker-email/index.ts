@@ -947,7 +947,13 @@ async function handleUserAction(req: Request, supabase: any, body: any) {
     await supabase.from("load_email_threads").update({ labels: [] }).eq("load_id", load.id);
     const { data: full } = await supabase
       .from("loads").select("id, tenant_id, reference_number, status, driver_id, has_detention, service_type").eq("id", load.id).maybeSingle();
-    const labels = full ? await syncThreadLabels(supabase, full, accounts) : null;
+    // El hilo ya quedó agregado: si Gmail falla al poner las etiquetas no se reporta como error
+    let labels: unknown = null;
+    try {
+      labels = full ? await syncThreadLabels(supabase, full, accounts) : null;
+    } catch (e) {
+      console.error("add_thread labels:", e);
+    }
     return json({ added: true, extra_threads: extras, labels });
   }
 

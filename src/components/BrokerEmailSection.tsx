@@ -28,7 +28,16 @@ interface ThreadLink {
 
 async function callBrokerEmail(body: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke('broker-email', { body });
-  if (error || data?.error) throw new Error(data?.error || error?.message);
+  if (error) {
+    // Mostrar el motivo real que devolvió la función (no "non-2xx status code")
+    let msg = error.message;
+    try {
+      const j = await (error as any).context?.json?.();
+      if (j?.error) msg = j.error;
+    } catch { /* sin cuerpo */ }
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
   return data;
 }
 
