@@ -10,6 +10,7 @@ import nodemailer from "npm:nodemailer@6.9.16";
 import ICAL from "npm:ical.js@1.5.0";
 import { isEnabled, renderMessage, sendTextLogged } from "../_shared/messaging.ts";
 import { appGmail } from "../_shared/gmail.ts";
+import { resolveSender } from "../_shared/smtp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -278,13 +279,16 @@ function emailHtml(title: string, intro: string, m: any, lang: string, extra = "
 }
 
 async function sendMail(to: string[], subject: string, html: string, ics?: { body: string; method: string }) {
-  const { user, pass } = appGmail();
+  const sender = resolveSender(appGmail());
+  const { user, pass } = sender.account;
   if (!user || !pass) throw new Error("Falta el Gmail de la app");
   const transport = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user, pass } });
   try {
     await transport.sendMail({
       from: { name: "58 Dispatch Service", address: user },
       to,
+      ...(sender.replyTo ? { replyTo: sender.replyTo } : {}),
+      ...(sender.bcc.length ? { bcc: sender.bcc } : {}),
       subject,
       html,
       // Invitación de calendario: Gmail/Outlook la muestran con Sí / No / Quizás y la agregan al calendario

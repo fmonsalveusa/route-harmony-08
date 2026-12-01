@@ -124,8 +124,36 @@ class SmtpConnection {
   }
 }
 
+/** Correo oficial de la app: la primera cuenta de BROKER_GMAIL_ACCOUNTS (o GMAIL_USER si no hay) */
+function officialUser(): string {
+  const first = (Deno.env.get("BROKER_GMAIL_ACCOUNTS") ?? "").split(/[,;\n]/).find((p) => p.indexOf(":") > 0);
+  return (first ? first.slice(0, first.indexOf(":")) : Deno.env.get("GMAIL_USER") ?? "").trim().toLowerCase();
+}
+
+/**
+ * TMS_SENDER_GMAIL ("correo:apppassword"): si está configurada, todo lo que el TMS manda desde el
+ * correo oficial sale por esta cuenta (p. ej. cuando Gmail le cortó el límite diario a la oficial).
+ * Las respuestas siguen llegando a la oficial (Reply-To) y le llega una copia oculta para que quede en el hilo.
+ */
+export function resolveSender(account: { user: string; pass: string }, replyTo?: string) {
+  const raw = Deno.env.get("TMS_SENDER_GMAIL") ?? "";
+  const i = raw.indexOf(":");
+  const official = officialUser();
+  if (i > 0 && official && account.user.trim().toLowerCase() === official) {
+    const user = raw.slice(0, i).trim().toLowerCase();
+    const pass = raw.slice(i + 1).replace(/\s+/g, "");
+    if (user && pass && user !== official) {
+      return { account: { user, pass }, replyTo: replyTo || official, bcc: [official] };
+    }
+  }
+  return { account, replyTo, bcc: [] as string[] };
+}
+
 /** Manda el email respondiendo dentro de un hilo. Los adjuntos van de a bloques. */
-export async function sendMail(account: { user: string; pass: string }, msg: MailMessage) {
+export async function sendMail(requested: { user: string; pass: string }, original: MailMessage) {
+  const sender = resolveSender(requested, original.replyTo);
+  const account = sender.account;
+  const msg: MailMessage = { ...original, replyTo: sender.replyTo };
   const c = new SmtpConnection();
   await c.connect("smtp.gmail.com", 465);
   try {
@@ -135,7 +163,7 @@ export async function sendMail(account: { user: string; pass: string }, msg: Mai
     await c.cmd(base64Text(account.pass), 235, true);
 
     await c.cmd(`MAIL FROM:<${account.user}>`, 250);
-    for (const rcpt of [...msg.to, ...(msg.cc ?? [])]) {
+    for (const rcpt of [...msg.to, ...(msg.cc ?? []), ...sender.bcc]) {
       await c.write(`RCPT TO:<${sanitize(rcpt)}>\r\n`);
       const line = await c.read(250).catch((e) => { throw new Error(`RCPT ${rcpt}: ${e.message}`); });
       void line;

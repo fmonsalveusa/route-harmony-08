@@ -155,6 +155,7 @@
 - Edge Functions toman nuevos secrets automáticamente sin redesplegar
 
 ### Gmail / SMTP
+- **TMS_SENDER_GMAIL** (`correo:apppassword`, 2026-12-01): si está puesta, todo lo que el TMS manda desde el correo oficial (avisos a brokers, facturas, onboarding, reuniones) sale por esa cuenta, con Reply-To y copia oculta a la oficial (`resolveSender` en `_shared/smtp.ts`). Se usó porque Gmail cortó el límite diario de la oficial. Quitarla = vuelve a salir por la oficial.
 - La Edge Function `send-meeting-request` usa `GMAIL_USER` + `GMAIL_APP_PASSWORD`
 - Si se cambia la contraseña de Gmail, las App Passwords se revocan → hay que generar una nueva y actualizar: `supabase secrets set GMAIL_APP_PASSWORD="nueva" --project-ref tejzatzzwivvaznxyqej`
 
