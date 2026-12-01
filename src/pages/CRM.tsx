@@ -22,7 +22,7 @@ import { BookingAgenda } from '@/components/crm/BookingAgenda';
 import { CrmCalendar } from '@/components/crm/CrmCalendar';
 import { useCompanies } from '@/hooks/useCompanies';
 
-type Stage = 'new' | 'meeting_scheduled' | 'meeting_done' | 'client' | 'not_qualified';
+type Stage = 'new' | 'meeting_scheduled' | 'meeting_done' | 'client' | 'active_client' | 'not_qualified';
 
 interface CrmContact {
   id: string;
@@ -73,6 +73,8 @@ const STAGES: { id: Stage; label: string; tint: string }[] = [
   { id: 'meeting_scheduled', label: 'Reunión agendada', tint: 'bg-[#0b57d0]' },
   { id: 'meeting_done', label: 'Reunión hecha', tint: 'bg-[#e37400]' },
   { id: 'client', label: 'Cliente registrado', tint: 'bg-[#188038]' },
+  // Pasa aquí solo cuando su driver recibe su primera carga (trigger en loads)
+  { id: 'active_client', label: 'Cliente activo', tint: 'bg-[#0d652d]' },
 ];
 const STAGE_LABEL = Object.fromEntries(STAGES.map(s => [s.id, s.label])) as Record<Stage, string>;
 
@@ -679,7 +681,7 @@ const followupQueued = (c: CrmContact) =>
   c.next_action_type === 'client_message' && !c.reminder_sent_at && !!c.next_action_at && new Date(c.next_action_at) <= new Date();
 
 const isOverdue = (c: CrmContact) =>
-  !!c.next_action_at && new Date(c.next_action_at) <= new Date() && c.stage !== 'client' && !followupSent(c) && !followupQueued(c);
+  !!c.next_action_at && new Date(c.next_action_at) <= new Date() && c.stage !== 'client' && c.stage !== 'active_client' && !followupSent(c) && !followupQueued(c);
 
 // ─── Estilo de la ficha del contacto (al estilo de las páginas de Google / Material 3) ───
 const G_CARD = 'rounded-3xl bg-white dark:bg-card border border-[#e3e3e3] dark:border-border px-4 py-3';
@@ -1469,7 +1471,7 @@ export default function CRM() {
   };
 
   const openContact = contacts.find(c => c.id === openId) ?? null;
-  const active = contacts.filter(c => c.stage !== 'client' && c.stage !== 'not_qualified');
+  const active = contacts.filter(c => !['client', 'active_client', 'not_qualified'].includes(c.stage));
   const boardContacts = contacts.filter(c => c.stage !== 'not_qualified');
   const notQualifiedCount = contacts.length - boardContacts.length;
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
@@ -1559,7 +1561,27 @@ export default function CRM() {
                 <span className="min-w-6 h-6 px-2 rounded-full bg-white dark:bg-card text-xs font-medium text-[#444746] dark:text-muted-foreground flex items-center justify-center">{byStage[s.id].length}</span>
               </div>
               <div className="px-2.5 pb-2.5 space-y-2 overflow-y-auto flex-1">
-                {byStage[s.id].map(c => <ContactCard key={c.id} c={c} calls={calls[c.id]} meeting={c.phone_key ? meetings[c.phone_key] : undefined} onOpen={() => setOpenId(c.id)} />)}
+                {s.id === 'active_client' ? (
+                  // Clientes activos: lista compacta (una línea por cliente) para que no ocupe espacio
+                  byStage[s.id].length > 0 && (
+                    <div className="rounded-2xl bg-white dark:bg-card border border-[#e3e3e3] dark:border-border divide-y divide-[#f0f4f9] dark:divide-border overflow-hidden">
+                      {byStage[s.id].map(c => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          draggable
+                          onDragStart={e => e.dataTransfer.setData('text/plain', c.id)}
+                          onClick={() => setOpenId(c.id)}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-[#f0f4f9] dark:hover:bg-muted/50"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#0d652d] shrink-0" />
+                          <span className="text-[13px] text-[#1f1f1f] dark:text-foreground truncate flex-1">{c.name}</span>
+                          {c.vehicle && <span className="text-[11px] text-[#444746] dark:text-muted-foreground truncate max-w-[70px]">{c.vehicle}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )
+                ) : byStage[s.id].map(c => <ContactCard key={c.id} c={c} calls={calls[c.id]} meeting={c.phone_key ? meetings[c.phone_key] : undefined} onOpen={() => setOpenId(c.id)} />)}
               </div>
             </div>
           ))}

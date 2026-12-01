@@ -176,7 +176,7 @@ async function runMeetingReminders(supabase: Supa, tenant: any, today: string) {
 // ─── Documento de firma completado ───────────────────────────────────────────
 const CRM_STAGES: Record<string, string> = {
   new: "Nuevo", meeting_scheduled: "Reunión agendada", meeting_done: "Reunión hecha",
-  client: "Cliente registrado", lost: "Perdido",
+  client: "Cliente registrado", active_client: "Cliente activo", lost: "Perdido",
 };
 
 /** Próximas acciones del CRM que ya vencieron: un aviso por cada fecha programada */
