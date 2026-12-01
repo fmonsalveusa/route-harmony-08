@@ -7,7 +7,7 @@
 //  • { action: "check" }  → si la cuenta de envío está configurada
 //  • { action: "sent", posting_ids }  → cuáles de esas cargas ya tienen email enviado (últimos 7 días)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-import { sendMail } from "../_shared/smtp.ts";
+import { backupSender, sendMail, useBackupNow } from "../_shared/smtp.ts";
 import { gmailAccounts } from "../_shared/gmail.ts";
 
 // Un solo correo (2026-12-01): DAT y el TMS envían desde la oficial. Las demás cuentas configuradas
@@ -74,7 +74,10 @@ Deno.serve(async (req) => {
     if (!subject || !text) return json({ error: "Falta el asunto o el mensaje" }, 400);
 
     const all = datAccounts();
-    const def = all.some((a) => a.user === FROM) ? FROM : all[0]?.user;
+    // Modo respaldo (GMAIL_USE_BACKUP): sale de la cuenta de respaldo
+    const backupUser = useBackupNow() ? backupSender(all.find((a) => a.user === FROM) ?? { user: "", pass: "" })?.account.user : undefined;
+    const def = backupUser && all.some((a) => a.user === backupUser) ? backupUser
+      : all.some((a) => a.user === FROM) ? FROM : all[0]?.user;
     if (!def) return json({ error: "No hay ninguna cuenta de Gmail configurada para enviar" }, 400);
     // Siempre desde la oficial (lo que la extensión tenga guardado en "Enviar desde" ya no cuenta)
     const wanted = def;
@@ -125,9 +128,11 @@ Deno.serve(async (req) => {
     }</div>`;
     const trySend = async (acc: typeof account) => {
       // Desde otra cuenta, los brokers responden igual al correo oficial (REPLY_TO)
-      const replyTo = acc.user !== REPLY_TO ? REPLY_TO : undefined;
+      const replyTo = acc.user !== REPLY_TO && !useBackupNow() ? REPLY_TO : undefined;
       const name = String(body.fromName || "").trim().slice(0, 80) || KNOWN_NAMES[acc.user] || "";
-      await sendMail(acc, { fromName: name, to: [to], subject, text, html, replyTo }, { noBackup: true });
+      // Modo respaldo: la oficial va en copia para que quede en la cadena
+      const cc = useBackupNow() && acc.user !== REPLY_TO ? [REPLY_TO] : undefined;
+      await sendMail(acc, { fromName: name, to: [to], cc, subject, text, html, replyTo }, { noBackup: true });
     };
     try {
       await trySend(account);

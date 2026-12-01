@@ -130,6 +130,13 @@ function officialUser(): string {
   return (first ? first.slice(0, first.indexOf(":")) : Deno.env.get("GMAIL_USER") ?? "").trim().toLowerCase();
 }
 
+/**
+ * GMAIL_USE_BACKUP=1: modo temporal "todo desde la de respaldo" (p. ej. mientras Gmail tiene trancada
+ * a la oficial). Todo sale de TMS_SENDER_GMAIL y los brokers le responden a ESA cuenta.
+ * Quitarla (`secrets unset GMAIL_USE_BACKUP`) = vuelve a la oficial.
+ */
+export const useBackupNow = () => /^(1|true|yes|si|sí)$/i.test((Deno.env.get("GMAIL_USE_BACKUP") ?? "").trim());
+
 /** Gmail rechazó por límite diario / spam */
 export const GMAIL_LIMIT_ERR = /5\.4\.5|sending limit|limit exceeded|4\.7\.0|suspicious|too many/i;
 
@@ -146,18 +153,29 @@ export function backupSender(account: { user: string; pass: string }, replyTo?: 
   const user = raw.slice(0, i).trim().toLowerCase();
   const pass = raw.slice(i + 1).replace(/\s+/g, "");
   if (!user || !pass || user === official) return null;
-  return { account: { user, pass }, replyTo: replyTo || official, bcc: [official] };
+  // Modo respaldo: las respuestas vuelven a la cuenta de respaldo (salvo que el email pida otro Reply-To)
+  // La oficial va en COPIA visible (Cc): queda en la cadena y los "responder a todos" le llegan también
+  if (useBackupNow()) return { account: { user, pass }, replyTo: replyTo && replyTo.toLowerCase() !== official ? replyTo : undefined, cc: [official] };
+  return { account: { user, pass }, replyTo: replyTo || official, cc: [official] };
+}
+
+/** Agrega la oficial en copia sin repetirla si ya va en Para/Cc */
+function withCc(msg: MailMessage, cc: string[]): MailMessage {
+  const have = new Set([...msg.to, ...(msg.cc ?? [])].map((x) => x.trim().toLowerCase()));
+  return { ...msg, cc: [...(msg.cc ?? []), ...cc.filter((x) => !have.has(x))] };
 }
 
 /** Manda el email desde la cuenta pedida; si es la oficial y Gmail la frenó por límite, usa la de respaldo. */
 export async function sendMail(account: { user: string; pass: string }, msg: MailMessage, opts: { noBackup?: boolean } = {}) {
+  const forced = useBackupNow() ? backupSender(account, msg.replyTo) : null;
+  if (forced) return await sendOnce(forced.account, withCc({ ...msg, replyTo: forced.replyTo }, forced.cc), []);
   try {
     await sendOnce(account, msg, []);
   } catch (e) {
     const backup = opts.noBackup ? null : backupSender(account, msg.replyTo);
     if (!backup || !GMAIL_LIMIT_ERR.test(e instanceof Error ? e.message : String(e))) throw e;
     console.warn(`Gmail frenó ${account.user}; se envía por ${backup.account.user}`);
-    await sendOnce(backup.account, { ...msg, replyTo: backup.replyTo }, backup.bcc);
+    await sendOnce(backup.account, withCc({ ...msg, replyTo: backup.replyTo }, backup.cc), []);
   }
 }
 

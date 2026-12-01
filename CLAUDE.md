@@ -155,7 +155,8 @@
 - Edge Functions toman nuevos secrets automáticamente sin redesplegar
 
 ### Gmail / SMTP
-- **Un solo correo (2026-12-01):** TODO sale de 58logisticsllc@gmail.com (TMS y extensión de DAT). **TMS_SENDER_GMAIL** (`correo:apppassword`, hoy 58logistics.loads@gmail.com) es solo RESPALDO: si Gmail frena a la oficial por límite (5.4.5), el email sale por esa cuenta con Reply-To y copia oculta a la oficial (`sendMail`/`backupSender` en `_shared/smtp.ts`; booking igual). DAT: siempre la oficial (ignora "Enviar desde"); si está al tope (20/h, 150/24 h) o Gmail la frena, rota a otra cuenta configurada.
+- **Un solo correo (2026-12-01):** TODO sale de 58logisticsllc@gmail.com (TMS y extensión de DAT). **TMS_SENDER_GMAIL** (`correo:apppassword`, hoy 58logistics.loads@gmail.com) es solo RESPALDO: si Gmail frena a la oficial por límite (5.4.5), el email sale por esa cuenta con Reply-To a la oficial y la oficial en COPIA visible (Cc) (`sendMail`/`backupSender` en `_shared/smtp.ts`; booking igual). DAT: siempre la oficial (ignora "Enviar desde"); si está al tope (20/h, 150/24 h) o Gmail la frena, rota a otra cuenta configurada.
+- **GMAIL_USE_BACKUP=1** (activado 2026-12-01 mientras Gmail tiene trancada a la oficial): TODO (TMS y DAT) sale de la de respaldo, los brokers le responden a ella y la oficial va en Cc. Para volver a la oficial: `npx supabase secrets unset GMAIL_USE_BACKUP --project-ref tejzatzzwivvaznxyqej`.
 - La Edge Function `send-meeting-request` usa `GMAIL_USER` + `GMAIL_APP_PASSWORD`
 - Si se cambia la contraseña de Gmail, las App Passwords se revocan → hay que generar una nueva y actualizar: `supabase secrets set GMAIL_APP_PASSWORD="nueva" --project-ref tejzatzzwivvaznxyqej`
 
