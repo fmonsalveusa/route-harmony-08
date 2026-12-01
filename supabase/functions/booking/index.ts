@@ -10,7 +10,7 @@ import nodemailer from "npm:nodemailer@6.9.16";
 import ICAL from "npm:ical.js@1.5.0";
 import { isEnabled, renderMessage, sendTextLogged } from "../_shared/messaging.ts";
 import { appGmail } from "../_shared/gmail.ts";
-import { resolveSender } from "../_shared/smtp.ts";
+import { backupSender, GMAIL_LIMIT_ERR } from "../_shared/smtp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -279,23 +279,32 @@ function emailHtml(title: string, intro: string, m: any, lang: string, extra = "
 }
 
 async function sendMail(to: string[], subject: string, html: string, ics?: { body: string; method: string }) {
-  const sender = resolveSender(appGmail());
-  const { user, pass } = sender.account;
-  if (!user || !pass) throw new Error("Falta el Gmail de la app");
-  const transport = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user, pass } });
+  const official = appGmail();
+  if (!official.user || !official.pass) throw new Error("Falta el Gmail de la app");
+  const send = async (acc: { user: string; pass: string }, replyTo?: string, bcc: string[] = []) => {
+    const transport = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: acc.user, pass: acc.pass } });
+    try {
+      await transport.sendMail({
+        from: { name: "58 Dispatch Service", address: acc.user },
+        to,
+        ...(replyTo ? { replyTo } : {}),
+        ...(bcc.length ? { bcc } : {}),
+        subject,
+        html,
+        // Invitación de calendario: Gmail/Outlook la muestran con Sí / No / Quizás y la agregan al calendario
+        ...(ics ? { icalEvent: { method: ics.method, filename: "invite.ics", content: ics.body } } : {}),
+      });
+    } finally {
+      transport.close();
+    }
+  };
   try {
-    await transport.sendMail({
-      from: { name: "58 Dispatch Service", address: user },
-      to,
-      ...(sender.replyTo ? { replyTo: sender.replyTo } : {}),
-      ...(sender.bcc.length ? { bcc: sender.bcc } : {}),
-      subject,
-      html,
-      // Invitación de calendario: Gmail/Outlook la muestran con Sí / No / Quizás y la agregan al calendario
-      ...(ics ? { icalEvent: { method: ics.method, filename: "invite.ics", content: ics.body } } : {}),
-    });
-  } finally {
-    transport.close();
+    await send(official);
+  } catch (e) {
+    // Si Gmail frenó la oficial por límite, sale por la cuenta de respaldo (TMS_SENDER_GMAIL)
+    const backup = backupSender(official);
+    if (!backup || !GMAIL_LIMIT_ERR.test(e instanceof Error ? e.message : String(e))) throw e;
+    await send(backup.account, backup.replyTo, backup.bcc);
   }
 }
 

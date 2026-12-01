@@ -130,30 +130,38 @@ function officialUser(): string {
   return (first ? first.slice(0, first.indexOf(":")) : Deno.env.get("GMAIL_USER") ?? "").trim().toLowerCase();
 }
 
+/** Gmail rechazó por límite diario / spam */
+export const GMAIL_LIMIT_ERR = /5\.4\.5|sending limit|limit exceeded|4\.7\.0|suspicious|too many/i;
+
 /**
- * TMS_SENDER_GMAIL ("correo:apppassword"): si está configurada, todo lo que el TMS manda desde el
- * correo oficial sale por esta cuenta (p. ej. cuando Gmail le cortó el límite diario a la oficial).
- * Las respuestas siguen llegando a la oficial (Reply-To) y le llega una copia oculta para que quede en el hilo.
+ * Todo sale del correo oficial. TMS_SENDER_GMAIL ("correo:apppassword") es solo un RESPALDO:
+ * si Gmail frena a la oficial por límite, el email sale por esa cuenta, con Reply-To a la oficial
+ * y copia oculta a la oficial para que quede en el hilo.
  */
-export function resolveSender(account: { user: string; pass: string }, replyTo?: string) {
+export function backupSender(account: { user: string; pass: string }, replyTo?: string) {
   const raw = Deno.env.get("TMS_SENDER_GMAIL") ?? "";
   const i = raw.indexOf(":");
   const official = officialUser();
-  if (i > 0 && official && account.user.trim().toLowerCase() === official) {
-    const user = raw.slice(0, i).trim().toLowerCase();
-    const pass = raw.slice(i + 1).replace(/\s+/g, "");
-    if (user && pass && user !== official) {
-      return { account: { user, pass }, replyTo: replyTo || official, bcc: [official] };
-    }
-  }
-  return { account, replyTo, bcc: [] as string[] };
+  if (i <= 0 || !official || account.user.trim().toLowerCase() !== official) return null;
+  const user = raw.slice(0, i).trim().toLowerCase();
+  const pass = raw.slice(i + 1).replace(/\s+/g, "");
+  if (!user || !pass || user === official) return null;
+  return { account: { user, pass }, replyTo: replyTo || official, bcc: [official] };
 }
 
-/** Manda el email respondiendo dentro de un hilo. Los adjuntos van de a bloques. */
-export async function sendMail(requested: { user: string; pass: string }, original: MailMessage) {
-  const sender = resolveSender(requested, original.replyTo);
-  const account = sender.account;
-  const msg: MailMessage = { ...original, replyTo: sender.replyTo };
+/** Manda el email desde la cuenta pedida; si es la oficial y Gmail la frenó por límite, usa la de respaldo. */
+export async function sendMail(account: { user: string; pass: string }, msg: MailMessage, opts: { noBackup?: boolean } = {}) {
+  try {
+    await sendOnce(account, msg, []);
+  } catch (e) {
+    const backup = opts.noBackup ? null : backupSender(account, msg.replyTo);
+    if (!backup || !GMAIL_LIMIT_ERR.test(e instanceof Error ? e.message : String(e))) throw e;
+    console.warn(`Gmail frenó ${account.user}; se envía por ${backup.account.user}`);
+    await sendOnce(backup.account, { ...msg, replyTo: backup.replyTo }, backup.bcc);
+  }
+}
+
+async function sendOnce(account: { user: string; pass: string }, msg: MailMessage, bcc: string[]) {
   const c = new SmtpConnection();
   await c.connect("smtp.gmail.com", 465);
   try {
@@ -163,7 +171,7 @@ export async function sendMail(requested: { user: string; pass: string }, origin
     await c.cmd(base64Text(account.pass), 235, true);
 
     await c.cmd(`MAIL FROM:<${account.user}>`, 250);
-    for (const rcpt of [...msg.to, ...(msg.cc ?? []), ...sender.bcc]) {
+    for (const rcpt of [...msg.to, ...(msg.cc ?? []), ...bcc]) {
       await c.write(`RCPT TO:<${sanitize(rcpt)}>\r\n`);
       const line = await c.read(250).catch((e) => { throw new Error(`RCPT ${rcpt}: ${e.message}`); });
       void line;

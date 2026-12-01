@@ -10,19 +10,12 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { sendMail } from "../_shared/smtp.ts";
 import { gmailAccounts } from "../_shared/gmail.ts";
 
-// Cuenta de envío de DAT (2026-12-01): una cuenta aparte para que el volumen de DAT no bloquee la oficial.
-// La extensión puede elegir otra de las configuradas (BROKER_/EXTRA_GMAIL_ACCOUNTS), salvo la oficial.
-const FROM = "58logistics.loads@gmail.com";
-// Correo oficial: recibe las respuestas de los brokers (Reply-To) y lo usa el TMS (facturas, BOL/POD…).
-// No envía emails de DAT mientras haya otra cuenta configurada.
+// Un solo correo (2026-12-01): DAT y el TMS envían desde la oficial. Las demás cuentas configuradas
+// (BROKER_/EXTRA_GMAIL_ACCOUNTS) son solo respaldo: entran si la oficial llegó al tope o Gmail la frenó.
 const REPLY_TO = "58logisticsllc@gmail.com";
+const FROM = REPLY_TO;
 const KNOWN_NAMES: Record<string, string> = { "58logisticsllc@gmail.com": "58 Logistics LLC", "58logistics.loads@gmail.com": "58 Logistics LLC" };
-// Cuentas que pueden mandar emails de DAT: todas menos la oficial (si es la única, se usa)
-const datAccounts = () => {
-  const all = gmailAccounts();
-  const rest = all.filter((a) => a.user !== REPLY_TO);
-  return rest.length ? rest : all;
-};
+const datAccounts = () => gmailAccounts();
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -83,9 +76,8 @@ Deno.serve(async (req) => {
     const all = datAccounts();
     const def = all.some((a) => a.user === FROM) ? FROM : all[0]?.user;
     if (!def) return json({ error: "No hay ninguna cuenta de Gmail configurada para enviar" }, 400);
-    // La extensión pudo guardar la oficial (o una que ya no existe): se usa la de DAT
-    let wanted = String(body.from || def).trim().toLowerCase();
-    if (!all.some((a) => a.user === wanted)) wanted = def;
+    // Siempre desde la oficial (lo que la extensión tenga guardado en "Enviar desde" ya no cuenta)
+    const wanted = def;
 
     // Uso de cada cuenta (todo el tenant): última hora, últimas 24 h y si Gmail la frenó hace poco
     const since = new Date(Date.now() - 86400_000).toISOString();
@@ -126,19 +118,36 @@ Deno.serve(async (req) => {
       destination: body.destination ? String(body.destination).slice(0, 120) : null,
     };
 
-    try {
-      // Versión HTML con los mismos saltos de línea de la plantilla (Gmail muestra esta)
-      const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f1f1f">${
-        esc(text).replace(/\r?\n/g, "<br>")
-      }</div>`;
+    // Versión HTML con los mismos saltos de línea de la plantilla (Gmail muestra esta)
+    const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f1f1f">${
+      esc(text).replace(/\r?\n/g, "<br>")
+    }</div>`;
+    const trySend = async (acc: typeof account) => {
       // Desde otra cuenta, los brokers responden igual al correo oficial (REPLY_TO)
-      const replyTo = account.user !== REPLY_TO ? REPLY_TO : undefined;
-      await sendMail(account, { fromName, to: [to], subject, text, html, replyTo });
+      const replyTo = acc.user !== REPLY_TO ? REPLY_TO : undefined;
+      const name = String(body.fromName || "").trim().slice(0, 80) || KNOWN_NAMES[acc.user] || "";
+      await sendMail(acc, { fromName: name, to: [to], subject, text, html, replyTo }, { noBackup: true });
+    };
+    try {
+      await trySend(account);
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       await supabase.from("dat_broker_emails").insert({ ...row, status: "failed", error: error.slice(0, 500) });
-      return json({ error: `Gmail no lo envió: ${error.slice(0, 200)}` }, 502);
+      // Gmail frenó esta cuenta por límite: un intento por otra con cupo
+      const alt = LIMIT_ERR.test(error)
+        ? all.filter((a) => a.user !== account.user).map((a) => ({ a, u: usage(a.user) })).filter((x) => ok(x.u)).sort((x, y) => x.u.day - y.u.day)[0]
+        : undefined;
+      if (!alt) return json({ error: `Gmail no lo envió: ${error.slice(0, 200)}` }, 502);
+      try {
+        await trySend(alt.a);
+      } catch (e2) {
+        const error2 = e2 instanceof Error ? e2.message : String(e2);
+        await supabase.from("dat_broker_emails").insert({ ...row, from_email: alt.a.user, status: "failed", error: error2.slice(0, 500) });
+        return json({ error: `Gmail no lo envió: ${error2.slice(0, 200)}` }, 502);
+      }
+      account = alt.a;
+      row.from_email = alt.a.user;
     }
     await supabase.from("dat_broker_emails").insert(row);
     return json({ ok: true, from: account.user, rotated: account.user !== wanted });
