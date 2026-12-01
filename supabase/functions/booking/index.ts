@@ -10,7 +10,7 @@ import nodemailer from "npm:nodemailer@6.9.16";
 import ICAL from "npm:ical.js@1.5.0";
 import { isEnabled, renderMessage, sendTextLogged } from "../_shared/messaging.ts";
 import { appGmail } from "../_shared/gmail.ts";
-import { backupSender, GMAIL_LIMIT_ERR, useBackupNow } from "../_shared/smtp.ts";
+import { backupSender, GMAIL_LIMIT_ERR, pairHeaders, useBackupNow } from "../_shared/smtp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -281,7 +281,11 @@ function emailHtml(title: string, intro: string, m: any, lang: string, extra = "
 async function sendMail(to: string[], subject: string, html: string, ics?: { body: string; method: string }) {
   const official = appGmail();
   if (!official.user || !official.pass) throw new Error("Falta el Gmail de la app");
-  const send = async (acc: { user: string; pass: string }, replyTo?: string, cc: string[] = []) => {
+  const send = async (acc: { user: string; pass: string }, replyTo0?: string, cc0: string[] = []) => {
+    // Las dos cuentas juntas: Reply-To a ambas y la otra en copia
+    const pair = pairHeaders(acc.user, replyTo0);
+    const replyTo = pair.replyTo;
+    const cc = [...new Set([...cc0, ...pair.cc])].filter((x) => !to.map((t) => t.toLowerCase()).includes(x));
     const transport = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: acc.user, pass: acc.pass } });
     try {
       await transport.sendMail({

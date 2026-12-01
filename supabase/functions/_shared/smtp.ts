@@ -159,6 +159,20 @@ export function backupSender(account: { user: string; pass: string }, replyTo?: 
   return { account: { user, pass }, replyTo: replyTo || official, cc: [official] };
 }
 
+/**
+ * Las dos cuentas (oficial + TMS_SENDER_GMAIL) van juntas en todo lo que sale de cualquiera de ellas:
+ * Reply-To a las dos (la respuesta del broker llega a ambas) y la otra en copia (Cc).
+ */
+export function pairHeaders(fromUser: string, replyTo?: string): { replyTo?: string; cc: string[] } {
+  const official = officialUser();
+  const raw = Deno.env.get("TMS_SENDER_GMAIL") ?? "";
+  const backup = raw.indexOf(":") > 0 ? raw.slice(0, raw.indexOf(":")).trim().toLowerCase() : "";
+  const me = fromUser.trim().toLowerCase();
+  if (!official || !backup || official === backup || (me !== official && me !== backup)) return { replyTo, cc: [] };
+  const ours = !replyTo || [official, backup].includes(replyTo.trim().toLowerCase());
+  return { replyTo: ours ? `${official}, ${backup}` : replyTo, cc: [me === official ? backup : official] };
+}
+
 /** Agrega la oficial en copia sin repetirla si ya va en Para/Cc */
 function withCc(msg: MailMessage, cc: string[]): MailMessage {
   const have = new Set([...msg.to, ...(msg.cc ?? [])].map((x) => x.trim().toLowerCase()));
@@ -179,7 +193,9 @@ export async function sendMail(account: { user: string; pass: string }, msg: Mai
   }
 }
 
-async function sendOnce(account: { user: string; pass: string }, msg: MailMessage, bcc: string[]) {
+async function sendOnce(account: { user: string; pass: string }, original: MailMessage, bcc: string[]) {
+  const pair = pairHeaders(account.user, original.replyTo);
+  const msg = withCc({ ...original, replyTo: pair.replyTo }, pair.cc);
   const c = new SmtpConnection();
   await c.connect("smtp.gmail.com", 465);
   try {
