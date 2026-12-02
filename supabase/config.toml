@@ -86,3 +86,6 @@ verify_jwt = false
 
 [functions.dat-broker-email]
 verify_jwt = false
+
+[functions.dat-driver-info]
+  verify_jwt = false

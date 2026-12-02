@@ -231,3 +231,28 @@
 .du-mail.du-copy:not(.du-mail-row).du-copy-ok { background: #188038; border-color: #188038; color: #fff; }
 .route-origin .city > .du-copy { margin-left: 8px; vertical-align: middle; }
 .route-origin .city:has(> .du-copy) { white-space: nowrap; overflow: visible; }
+
+/* Perfil del driver (editor de la etiqueta) */
+.du-pop { width: 260px; }
+.du-pop .du-prof { border-top: 1px solid #e5e7eb; margin: 4px 0 8px; padding-top: 8px; }
+.du-pop .du-prof-t { font-weight: 600; margin-bottom: 6px; }
+.du-pop .du-prof-t span { font-weight: 400; color: #6b7280; font-size: 11px; }
+.du-pop .du-prof label { display: block; font-size: 11.5px; color: #4b5563; margin-bottom: 6px; }
+.du-pop .du-prof label input { margin-top: 2px; }
+.du-pop .du-gps { font-size: 11px; color: #4b5563; line-height: 1.35; }
+
+/* Lista de cargas: ✕ no le sirve al driver (apagada), ✓ le sirve; 📍 DH-O real desde el GPS */
+dat-result-row.du-fit-bad { opacity: 0.38; transition: opacity 0.15s; }
+dat-result-row.du-fit-bad:hover { opacity: 1; }
+dat-result-row.du-fit-good { box-shadow: inset 4px 0 0 #188038; }
+.du-fit {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-right: 4px; border-radius: 50%;
+  background: #188038; color: #fff; font: 700 10px/1 system-ui, sans-serif; vertical-align: middle; cursor: help;
+}
+.du-fit.du-fit-x { background: #b3261e; }
+.du-gpsdh {
+  display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 8px;
+  background: #e8f0fe; color: #174ea6; font: 600 11px/16px system-ui, sans-serif; white-space: nowrap; cursor: help;
+}
+.du-gpsdh.du-old { background: #f1f3f4; color: #80868b; }

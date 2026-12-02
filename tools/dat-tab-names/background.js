@@ -183,6 +183,27 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   return true;
 });
 
+// Drivers del TMS (nombre, camión y última ubicación GPS) para el perfil de cada pestaña y el
+// DH-O real. Se guardan en chrome.storage.local (duDrivers); DAT pide refrescar cada pocos minutos.
+const DU_DRIVERS_API = "https://tejzatzzwivvaznxyqej.supabase.co/functions/v1/dat-driver-info";
+let driversBusy = false;
+async function refreshDrivers() {
+  if (driversBusy) return;
+  driversBusy = true;
+  try {
+    const duKey = (await chrome.storage.sync.get("duKey")).duKey || (await chrome.storage.local.get("duKey")).duKey;
+    if (!duKey) return;
+    const res = await fetch(DU_DRIVERS_API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-assistant-key": duKey },
+      body: JSON.stringify({ action: "drivers" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && Array.isArray(data.drivers)) await chrome.storage.local.set({ duDrivers: { at: Date.now(), list: data.drivers } });
+  } catch {} finally { driversBusy = false; }
+}
+chrome.runtime.onMessage.addListener((msg) => { if (msg?.type === "drivers-refresh") refreshDrivers(); });
+
 // Aviso de versión nueva: compara con la que publica el TMS (dispatch-up.com/downloads/extensions.json)
 const DU_UPDATE_URL = "https://www.dispatch-up.com/downloads/extensions.json";
 const newer = (a, b) => {

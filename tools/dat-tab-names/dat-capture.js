@@ -42,6 +42,10 @@
           destLat: num(a.destination?.latitude ?? a.destination?.lat),
           destLng: num(a.destination?.longitude ?? a.destination?.lng ?? a.destination?.lon),
           destState: a.destination?.stateProv || "",
+          // DH-O real desde la ubicación GPS del driver (driver-fit.js)
+          originLat: num(a.origin?.latitude ?? a.origin?.lat),
+          originLng: num(a.origin?.longitude ?? a.origin?.lng ?? a.origin?.lon),
+          originState: a.origin?.stateProv || "",
           dho: v.originDeadheadMiles?.miles ?? null,
           miles: v.tripLength?.miles ?? null,
           date: v.availability?.earliestWhen || "",

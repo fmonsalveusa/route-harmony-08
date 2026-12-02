@@ -76,48 +76,94 @@
     });
   }
 
-  function openEditor(tab, chip) {
+  // Perfil de cada driver (compartido entre pestañas y computadoras con el mismo usuario de Chrome):
+  // { [nombre en minúsculas]: { maxLbs, minRpm, avoid: ["NY", …] } }. Lo usa driver-fit.js.
+  const profKey = (name) => String(name || "").trim().toLowerCase();
+  const escA = (x) => String(x).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+  async function openEditor(tab, chip) {
     document.querySelector(".du-pop")?.remove();
     const key = keyOf(tab);
     if (!key) return;
     const current = labels[key];
-    const names = [...new Set(Object.values(labels).map((l) => l.name))].sort();
+    let profiles = {}, tms = [];
+    try {
+      profiles = (await chrome.storage.sync.get("driverProfiles")).driverProfiles || {};
+      tms = (await chrome.storage.local.get("duDrivers")).duDrivers?.list || [];
+      chrome.runtime.sendMessage({ type: "drivers-refresh" });
+    } catch {}
+    const names = [...new Set([...tms.map((d) => d.name), ...Object.values(labels).map((l) => l.name)].filter(Boolean))].sort();
     let color = current?.color || COLORS[Object.keys(labels).length % COLORS.length];
 
     const pop = document.createElement("div");
     pop.className = "du-pop";
     pop.innerHTML = `
       <div style="font-weight:600;margin-bottom:6px">Driver de esta búsqueda</div>
-      <input list="du-names" placeholder="Nombre del driver">
-      <datalist id="du-names">${names.map((n) => `<option value="${n.replace(/"/g, "&quot;")}">`).join("")}</datalist>
+      <input class="du-name" list="du-names" placeholder="Nombre del driver">
+      <datalist id="du-names">${names.map((n) => `<option value="${escA(n)}">`).join("")}</datalist>
       <div class="du-colors">${COLORS.map((c) => `<span class="du-color" data-c="${c}" style="background:${c}"></span>`).join("")}</div>
+      <div class="du-prof">
+        <div class="du-prof-t">Perfil del driver <span>(apaga las cargas que no le sirven)</span></div>
+        <label>Peso máx. (lbs)<input class="du-w" inputmode="numeric"></label>
+        <label>Mín. $/milla con DH<input class="du-r" inputmode="decimal" placeholder="ej. 1.80"></label>
+        <label>No va a (estados)<input class="du-s" placeholder="ej. NY, NJ, FL"></label>
+        <div class="du-gps"></div>
+      </div>
       <div class="du-actions">
         ${current ? '<button class="du-clear">Quitar</button>' : ""}
         <button class="du-cancel">Cancelar</button>
         <button class="du-save">Guardar</button>
       </div>`;
-    const input = pop.querySelector("input");
+    const input = pop.querySelector(".du-name");
+    const w = pop.querySelector(".du-w"), r = pop.querySelector(".du-r"), st = pop.querySelector(".du-s"), gps = pop.querySelector(".du-gps");
     input.value = current?.name || "";
+    // Al escribir/elegir el nombre se carga el perfil guardado de ese driver y su camión del TMS
+    const fill = () => {
+      const name = input.value.trim();
+      const p = profiles[profKey(name)] || {};
+      const d = tms.find((x) => profKey(x.name) === profKey(name));
+      const truckLbs = d?.truck?.maxLbs > 500 ? d.truck.maxLbs : "";
+      w.value = p.maxLbs || "";
+      w.placeholder = truckLbs ? `${truckLbs} (camión)` : "ej. 10000";
+      r.value = p.minRpm || "";
+      st.value = (p.avoid || []).join(", ");
+      gps.textContent = !name ? "" : !d ? "⚠ No está en el TMS con ese nombre: sin GPS." :
+        d.loc ? `📍 GPS del TMS: ${d.truck?.unit ? `unidad ${d.truck.unit}, ` : ""}ubicación de ${new Date(d.loc.at).toLocaleString("en-US", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}` :
+        "Sin ubicación GPS en el TMS (la app del driver no la ha enviado).";
+    };
+    input.addEventListener("input", fill);
+    fill();
     const paint = () => pop.querySelectorAll(".du-color").forEach((s) => s.classList.toggle("du-on", s.dataset.c === color));
     pop.querySelectorAll(".du-color").forEach((s) => s.addEventListener("click", () => { color = s.dataset.c; paint(); }));
     paint();
 
     const close = () => { pop.remove(); document.removeEventListener("mousedown", outside, true); };
     const outside = (e) => { if (!pop.contains(e.target)) close(); };
-    const commit = () => {
-      const name = input.value.trim();
-      if (name) labels[key] = { name, color, index: tabs().indexOf(tab) };
-      else delete labels[key];
+    const commit = async () => {
+      // Si coincide con un driver del TMS, se guarda con su nombre exacto (para el GPS)
+      const typed = input.value.trim();
+      const name = tms.find((x) => profKey(x.name) === profKey(typed))?.name || typed;
+      if (name) {
+        labels[key] = { name, color, index: tabs().indexOf(tab) };
+        const prof = {
+          maxLbs: +String(w.value).replace(/[^\d]/g, "") || undefined,
+          minRpm: +String(r.value).replace(/[^\d.]/g, "") || undefined,
+          avoid: [...new Set(String(st.value).toUpperCase().match(/\b[A-Z]{2}\b/g) || [])],
+        };
+        if (prof.maxLbs || prof.minRpm || prof.avoid.length) profiles[profKey(name)] = prof;
+        else delete profiles[profKey(name)];
+        try { await chrome.storage.sync.set({ driverProfiles: profiles }); } catch {}
+      } else delete labels[key];
       save(); render(); close();
     };
     pop.querySelector(".du-save").addEventListener("click", commit);
     pop.querySelector(".du-cancel").addEventListener("click", close);
     pop.querySelector(".du-clear")?.addEventListener("click", () => { delete labels[key]; save(); render(); close(); });
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") close(); e.stopPropagation(); });
+    pop.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") close(); e.stopPropagation(); });
 
-    const r = chip.getBoundingClientRect();
-    pop.style.left = `${Math.min(r.left, window.innerWidth - 250)}px`;
-    pop.style.top = `${r.bottom + 6}px`;
+    const rc = chip.getBoundingClientRect();
+    pop.style.left = `${Math.min(rc.left, window.innerWidth - 280)}px`;
+    pop.style.top = `${rc.bottom + 6}px`;
     document.body.appendChild(pop);
     setTimeout(() => document.addEventListener("mousedown", outside, true), 0);
     input.focus();
