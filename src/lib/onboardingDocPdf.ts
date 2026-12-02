@@ -748,7 +748,7 @@ export interface ServiceTerminationData {
   noticeDate: string;       // MM/dd/yyyy (fecha del aviso)
   effectiveDate: string;    // MM/dd/yyyy (fecha efectiva de terminación)
   initiator: ServiceTerminationInitiator;
-  deductions: { noNotice: boolean; earlyExit: boolean };
+  deductions: { noNotice: boolean; earlyExit: boolean; extra?: { amount: number; reason: string }[] };
   notes?: string;
   representativeName: string;
   date: string;
@@ -810,6 +810,9 @@ function drawServiceTerminationLetter(doc: jsPDF, data: ServiceTerminationData) 
     doc.text(es ? 'Fecha: ________________' : 'Date: ________________', 115, y + 5);
   };
 
+  const money = (n: number) => `USD $${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  const extras = (data.deductions.extra || []).filter(d => d.amount > 0);
+  const totalDeductions = (data.deductions.noNotice ? 100 : 0) + (data.deductions.earlyExit ? 300 : 0) + extras.reduce((t, d) => t + d.amount, 0);
   const deductionLines = (es: boolean): string[] => {
     const out: string[] = [];
     if (data.deductions.noNotice) out.push(es
@@ -818,6 +821,7 @@ function drawServiceTerminationLetter(doc: jsPDF, data: ServiceTerminationData) 
     if (data.deductions.earlyExit) out.push(es
       ? 'USD $300 por retiro antes de completar tres (3) meses de trabajo efectivo (Cláusula Cuarta).'
       : 'USD $300 for early withdrawal before completing three (3) months of effective work (Fourth Clause).');
+    for (const d of extras) out.push(`${money(d.amount)}${d.reason.trim() ? ` ${es ? 'por' : 'for'} ${d.reason.trim()}` : ''}.`);
     return out;
   };
 
@@ -854,8 +858,8 @@ function drawServiceTerminationLetter(doc: jsPDF, data: ServiceTerminationData) 
 
     y = writeHeading(doc, es ? '1. Cargas pendientes y pagos' : '1. Pending loads and payments', m, y);
     y = writeBlock(doc, es
-      ? 'Toda carga asignada antes de la fecha efectiva deberá ser completada y entregada, junto con su documentación (BOL/POD). Los pagos por las cargas completadas se liquidarán en el ciclo de pago habitual, descontando los cargos y deducciones que correspondan según el contrato.'
-      : 'Any load assigned before the effective date must be completed and delivered, together with its documentation (BOL/POD). Payments for completed loads will be settled in the regular payment cycle, less any charges and deductions applicable under the agreement.', m, y, fs, w, false, ls);
+      ? 'Toda carga asignada antes de la fecha efectiva deberá ser completada y entregada, junto con su documentación (BOL/POD). El pago de la última carga se realizará en los próximos días, una vez que la compañía de factoring confirme que no habrá descuentos (chargebacks) sobre ninguna de las cargas ejecutadas por EL DRIVER. De dicho pago se descontarán los cargos y deducciones que correspondan según el contrato.'
+      : 'Any load assigned before the effective date must be completed and delivered, together with its documentation (BOL/POD). Payment for the last load will be made in the following days, once the factoring company confirms that there will be no deductions (chargebacks) on any of the loads hauled by THE DRIVER. Any charges and deductions applicable under the agreement will be deducted from that payment.', m, y, fs, w, false, ls);
     y += 4;
 
     y = writeHeading(doc, es ? '2. Deducciones por terminación' : '2. Termination deductions', m, y);
@@ -865,6 +869,7 @@ function drawServiceTerminationLetter(doc: jsPDF, data: ServiceTerminationData) 
     } else {
       y = writeBlock(doc, es ? 'Conforme al contrato, se aplicarán las siguientes deducciones en la liquidación final:' : 'Pursuant to the agreement, the following deductions will be applied in the final settlement:', m, y, fs, w, false, ls);
       for (const d of ded) y = writeBlock(doc, `•  ${d}`, m + 3, y + 1, fs, w - 3, false, ls);
+      if (ded.length > 1) y = writeBlock(doc, `${es ? 'Total de deducciones' : 'Total deductions'}: ${money(totalDeductions)}`, m + 3, y + 1, fs, w - 3, true, ls);
     }
     y += 4;
 

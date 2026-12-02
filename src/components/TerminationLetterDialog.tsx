@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Loader2, FileText } from 'lucide-react';
+import { Loader2, FileText, Plus, X } from 'lucide-react';
 import { DbDriver } from '@/hooks/useDrivers';
 import { generateTerminationLetterPdf, ServiceTerminationInitiator } from '@/lib/onboardingDocPdf';
 import SignaturePad from '@/components/onboarding/SignaturePad';
@@ -77,6 +77,8 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
   const [noNotice, setNoNotice] = useState(false);
   const [earlyExit, setEarlyExit] = useState(false);
   const [notes, setNotes] = useState('');
+  // Deducciones adicionales: monto + motivo (violación de cláusula, multa pendiente, etc.)
+  const [extras, setExtras] = useState<{ amount: string; reason: string }[]>([]);
 
   useEffect(() => {
     if (open) {
@@ -90,6 +92,7 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
       setNoticeDate(iso(new Date()));
       setEffectiveDate(iso(new Date()));
       setNotes('');
+      setExtras([]);
       // Always fetch the truck directly from DB using the driver's truck_id
       if (driver?.truck_id) {
         supabase.from('trucks' as any).select('*').eq('id', driver.truck_id).maybeSingle()
@@ -127,6 +130,13 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
       return;
     }
 
+    const num = (v: string) => Number(v.replace(/[^0-9.]/g, '')) || 0;
+    if (extras.some(d => d.reason.trim() && num(d.amount) <= 0)) {
+      toast({ title: 'Pon el monto de cada deducción adicional', variant: 'destructive' });
+      return;
+    }
+    const extraDeductions = extras.map(d => ({ amount: num(d.amount), reason: d.reason })).filter(d => d.amount > 0);
+
     setLoading(true);
     try {
       const dateStr = format(new Date(), 'MM/dd/yyyy');
@@ -148,7 +158,7 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
           noticeDate: us(noticeDate),
           effectiveDate: us(effectiveDate),
           initiator,
-          deductions: { noNotice, earlyExit },
+          deductions: { noNotice, earlyExit, extra: extraDeductions },
           notes,
           representativeName: representative.trim(),
           date: dateStr,
@@ -243,6 +253,29 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
                 <Checkbox checked={earlyExit} onCheckedChange={v => setEarlyExit(!!v)} />
                 $300 — retiro antes de 3 meses
               </label>
+              {extras.map((d, i) => (
+                <div key={i} className="flex items-center gap-1.5">
+                  <Input
+                    value={d.amount}
+                    onChange={e => setExtras(x => x.map((r, j) => (j === i ? { ...r, amount: e.target.value } : r)))}
+                    placeholder="$ Monto"
+                    inputMode="decimal"
+                    className="w-24 h-8 text-xs"
+                  />
+                  <Input
+                    value={d.reason}
+                    onChange={e => setExtras(x => x.map((r, j) => (j === i ? { ...r, reason: e.target.value } : r)))}
+                    placeholder="Motivo (violación de cláusula, multa...)"
+                    className="flex-1 h-8 text-xs"
+                  />
+                  <button type="button" onClick={() => setExtras(x => x.filter((_, j) => j !== i))} className="h-7 w-7 shrink-0 rounded-full flex items-center justify-center text-[#444746] hover:bg-[#f0f4f9]" title="Quitar">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+              <button type="button" onClick={() => setExtras(x => [...x, { amount: '', reason: '' }])} className="flex items-center gap-1 text-xs font-medium text-[#0b57d0] hover:underline">
+                <Plus className="h-3.5 w-3.5" /> Agregar otra deducción
+              </button>
             </div>
 
             <div>
