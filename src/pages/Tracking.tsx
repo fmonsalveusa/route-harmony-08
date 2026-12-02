@@ -1856,10 +1856,15 @@ const Tracking = () => {
                     {nextLoads.length > 0 && (
                       <div className="mx-3 mt-2 rounded-2xl bg-[#fff4e5] border border-[#fad2b4] dark:bg-orange-950/30 dark:border-orange-900/50 overflow-hidden">
                         <p className="px-3 pt-2 pb-1 text-[11px] font-medium text-[#8a4b00] dark:text-orange-200">
-                          {activeLoad ? (nextLoads.length > 1 ? 'Siguientes cargas' : 'Siguiente carga') : (nextLoads.length > 1 ? 'Próximas cargas' : 'Próxima carga')}
+                          {/* Si todas ya arrancaron (In Transit o más), son cargas que hace al mismo tiempo */}
+                          {activeLoad && nextLoads.every((l: any) => (STATUS_PROGRESS[l.status] ?? 0) >= 2)
+                            ? (nextLoads.length > 1 ? 'Cargas simultáneas' : 'Carga simultánea')
+                            : activeLoad ? (nextLoads.length > 1 ? 'Siguientes cargas' : 'Siguiente carga') : (nextLoads.length > 1 ? 'Próximas cargas' : 'Próxima carga')}
                         </p>
                         {nextLoads.map((l: any) => {
                           const planned = l.status === 'planned';
+                          // Ya arrancó (In Transit, On Site, Picked Up...): se muestra su status real en verde
+                          const started = (STATUS_PROGRESS[l.status] ?? 0) >= 2;
                           return (
                             <button
                               key={l.id}
@@ -1881,8 +1886,8 @@ const Tracking = () => {
                                   {l.delivery_date ? ` · Entrega ${format(parseISO(l.delivery_date), 'MMM d')}` : ''}
                                 </span>
                               </span>
-                              <span className={`shrink-0 h-6 inline-flex items-center rounded-lg px-2 text-[11px] font-medium ${planned ? 'bg-white border border-[#f4b98a] text-[#8a4b00] dark:bg-transparent dark:text-orange-200' : 'bg-[#e37400] text-white'}`}>
-                                {planned ? 'Planned' : 'Dispatched'}
+                              <span className={`shrink-0 h-6 inline-flex items-center rounded-lg px-2 text-[11px] font-medium ${planned ? 'bg-white border border-[#f4b98a] text-[#8a4b00] dark:bg-transparent dark:text-orange-200' : started ? 'bg-[#188038] text-white' : 'bg-[#e37400] text-white'}`}>
+                                {planned ? 'Planned' : (statusLabels[l.status] || l.status)}
                               </span>
                               <ChevronRight className="h-4 w-4 shrink-0 text-[#8a4b00] opacity-0 group-hover:opacity-100 transition-opacity" />
                             </button>
