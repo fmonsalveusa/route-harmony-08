@@ -3,13 +3,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2, FileText } from 'lucide-react';
 import { DbDriver } from '@/hooks/useDrivers';
-import { generateTerminationLetterPdf } from '@/lib/onboardingDocPdf';
+import { generateTerminationLetterPdf, ServiceTerminationInitiator } from '@/lib/onboardingDocPdf';
 import SignaturePad from '@/components/onboarding/SignaturePad';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
-import { format } from 'date-fns';
+import { differenceInCalendarDays, differenceInCalendarMonths, format, parseISO } from 'date-fns';
 
 interface Props {
   open: boolean;
@@ -20,30 +22,70 @@ interface Props {
   onSuccess: (driverId: string, url: string) => void;
 }
 
+const INITIATORS: { id: ServiceTerminationInitiator; label: string }[] = [
+  { id: 'company', label: 'La empresa' },
+  { id: 'driver', label: 'El driver' },
+  { id: 'mutual', label: 'Mutuo acuerdo' },
+];
+
+const iso = (d: Date) => format(d, 'yyyy-MM-dd');
+const us = (s: string) => (s ? format(parseISO(s), 'MM/dd/yyyy') : '');
+
+/**
+ * Un solo PDF: carta de terminación del Leasing Agreement + carta de terminación
+ * del Service Agreement (ES + EN). Las emite siempre 58 Logistics.
+ */
 export function TerminationLetterDialog({ open, onOpenChange, driver, truck: truckProp, companyName, onSuccess }: Props) {
   const [loading, setLoading] = useState(false);
   const [representative, setRepresentative] = useState('');
   const [signature, setSignature] = useState<string | null>(null);
   const [fetchedTruck, setFetchedTruck] = useState<any>(null);
+  // Service Agreement
+  const [initiator, setInitiator] = useState<ServiceTerminationInitiator>('company');
+  const [agreementDate, setAgreementDate] = useState('');
+  const [noticeDate, setNoticeDate] = useState(iso(new Date()));
+  const [effectiveDate, setEffectiveDate] = useState(iso(new Date()));
+  const [noNotice, setNoNotice] = useState(false);
+  const [earlyExit, setEarlyExit] = useState(false);
+  const [notes, setNotes] = useState('');
 
   useEffect(() => {
     if (open) {
       setRepresentative('');
       setSignature(null);
       setFetchedTruck(null);
+      setInitiator('company');
+      setAgreementDate(driver?.hire_date ? String(driver.hire_date).slice(0, 10) : '');
+      setNoticeDate(iso(new Date()));
+      setEffectiveDate(iso(new Date()));
+      setNotes('');
       // Always fetch the truck directly from DB using the driver's truck_id
       if (driver?.truck_id) {
         supabase.from('trucks' as any).select('*').eq('id', driver.truck_id).maybeSingle()
           .then(({ data }) => { if (data) setFetchedTruck(data); });
       }
     }
-  }, [open, driver?.truck_id]);
+  }, [open, driver?.truck_id, driver?.id]);
+
+  // Deducciones sugeridas: solo si el driver termina (Cláusulas Tercera y Cuarta del Service Agreement)
+  useEffect(() => {
+    const byDriver = initiator === 'driver';
+    const shortNotice = !!noticeDate && !!effectiveDate && differenceInCalendarDays(parseISO(effectiveDate), parseISO(noticeDate)) < 7;
+    const early = !!agreementDate && !!effectiveDate && differenceInCalendarMonths(parseISO(effectiveDate), parseISO(agreementDate)) < 3;
+    setNoNotice(byDriver && shortNotice);
+    setEarlyExit(byDriver && early);
+  }, [initiator, noticeDate, effectiveDate, agreementDate]);
 
   if (!driver) return null;
 
   const truck = fetchedTruck || truckProp;
+  const address = [driver.address, driver.city, [driver.state, driver.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 
   const handleGenerate = async () => {
+    if (!noticeDate || !effectiveDate) {
+      toast({ title: 'Pon la fecha del aviso y la fecha efectiva', variant: 'destructive' });
+      return;
+    }
     if (!representative.trim()) {
       toast({ title: 'Please enter the representative name', variant: 'destructive' });
       return;
@@ -67,6 +109,19 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
         representativeName: representative,
         date: dateStr,
         signature: signature || undefined,
+        service: {
+          driverName: driver.name,
+          driverAddress: address,
+          agreementDate: us(agreementDate),
+          noticeDate: us(noticeDate),
+          effectiveDate: us(effectiveDate),
+          initiator,
+          deductions: { noNotice, earlyExit },
+          notes,
+          representativeName: representative.trim(),
+          date: dateStr,
+          signature,
+        },
       });
 
       const path = `${driver.id}/termination_letter_${Date.now()}.pdf`;
@@ -88,10 +143,10 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md rounded-[28px] border-0 bg-[#f8fafd] dark:bg-background [&_label]:text-xs [&_label]:font-medium [&_label]:text-[#444746] dark:[&_label]:text-muted-foreground [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:rounded-lg [&_input]:shadow-none [&_input:not([type=checkbox]):not([type=radio])]:bg-white dark:[&_input]:bg-card [&_input]:border-[#c4c7c5] dark:[&_input]:border-border [&_input:focus-visible]:ring-1 [&_input:focus-visible]:ring-[#0b57d0] [&_input:focus-visible]:border-[#0b57d0] [&_button[role=combobox]]:rounded-lg [&_button[role=combobox]]:shadow-none [&_button[role=combobox]]:bg-white dark:[&_button[role=combobox]]:bg-card [&_button[role=combobox]]:border-[#c4c7c5] dark:[&_button[role=combobox]]:border-border [&_textarea]:rounded-lg [&_textarea]:shadow-none [&_textarea]:bg-white dark:[&_textarea]:bg-card [&_textarea]:border-[#c4c7c5]">
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto rounded-[28px] border-0 bg-[#f8fafd] dark:bg-background [&_label]:text-xs [&_label]:font-medium [&_label]:text-[#444746] dark:[&_label]:text-muted-foreground [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:rounded-lg [&_input]:shadow-none [&_input:not([type=checkbox]):not([type=radio])]:bg-white dark:[&_input]:bg-card [&_input]:border-[#c4c7c5] dark:[&_input]:border-border [&_input:focus-visible]:ring-1 [&_input:focus-visible]:ring-[#0b57d0] [&_input:focus-visible]:border-[#0b57d0] [&_button[role=combobox]]:rounded-lg [&_button[role=combobox]]:shadow-none [&_button[role=combobox]]:bg-white dark:[&_button[role=combobox]]:bg-card [&_button[role=combobox]]:border-[#c4c7c5] dark:[&_button[role=combobox]]:border-border [&_textarea]:rounded-lg [&_textarea]:shadow-none [&_textarea]:bg-white dark:[&_textarea]:bg-card [&_textarea]:border-[#c4c7c5]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[22px] leading-7 font-normal text-[#1f1f1f] dark:text-foreground"><FileText className="h-5 w-5" /> Termination Letter</DialogTitle>
-          <DialogDescription className="text-sm text-[#444746] dark:text-muted-foreground">Generate a lease termination letter for {driver.name}</DialogDescription>
+          <DialogDescription className="text-sm text-[#444746] dark:text-muted-foreground">Un solo PDF para {driver.name}: terminación del Leasing Agreement + terminación del Service Agreement</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">
@@ -111,6 +166,58 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
           ) : (
             <p className="text-sm text-muted-foreground border-t pt-3">No truck assigned — vehicle fields will be blank.</p>
           )}
+
+          {/* Service Agreement */}
+          <div className="border-t pt-3 space-y-3">
+            <p className="text-xs font-semibold text-[#1f1f1f] dark:text-foreground">Service Agreement</p>
+            <div>
+              <Label>¿Quién termina el contrato?</Label>
+              <div className="mt-1 flex gap-1.5">
+                {INITIATORS.map(o => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => setInitiator(o.id)}
+                    className={`flex-1 rounded-full border px-3 py-1.5 text-xs font-medium ${initiator === o.id ? 'bg-[#c2e7ff] border-[#c2e7ff] text-[#001d35]' : 'bg-white dark:bg-card border-[#c4c7c5] dark:border-border text-[#444746] dark:text-muted-foreground'}`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <Label>Firma del contrato</Label>
+                <Input type="date" value={agreementDate} onChange={e => setAgreementDate(e.target.value)} className="mt-1 px-2 text-xs" />
+              </div>
+              <div>
+                <Label>Fecha del aviso</Label>
+                <Input type="date" value={noticeDate} onChange={e => setNoticeDate(e.target.value)} className="mt-1 px-2 text-xs" />
+              </div>
+              <div>
+                <Label>Fecha efectiva</Label>
+                <Input type="date" value={effectiveDate} onChange={e => setEffectiveDate(e.target.value)} className="mt-1 px-2 text-xs" />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Deducciones (se marcan solas si aplican)</Label>
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <Checkbox checked={noNotice} onCheckedChange={v => setNoNotice(!!v)} />
+                $100 — sin 1 semana de aviso
+              </label>
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <Checkbox checked={earlyExit} onCheckedChange={v => setEarlyExit(!!v)} />
+                $300 — retiro antes de 3 meses
+              </label>
+            </div>
+
+            <div>
+              <Label>Observaciones (opcional, sale en la carta)</Label>
+              <Textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} className="mt-1" placeholder="Motivo u otra nota" />
+            </div>
+          </div>
 
           <div className="border-t pt-3">
             <Label htmlFor="representative">Authorized Representative Name</Label>

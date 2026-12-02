@@ -738,6 +738,154 @@ export function generateOnboardingSummaryPdf(data: OnboardingSummaryData): Blob 
   return doc.output('blob');
 }
 
+// ─── SERVICE AGREEMENT TERMINATION LETTER (ES + EN) — la emite siempre 58 Logistics ───
+export type ServiceTerminationInitiator = 'company' | 'driver' | 'mutual';
+
+export interface ServiceTerminationData {
+  driverName: string;
+  driverAddress?: string;
+  agreementDate?: string;   // MM/dd/yyyy (fecha de firma del Service Agreement)
+  noticeDate: string;       // MM/dd/yyyy (fecha del aviso)
+  effectiveDate: string;    // MM/dd/yyyy (fecha efectiva de terminación)
+  initiator: ServiceTerminationInitiator;
+  deductions: { noNotice: boolean; earlyExit: boolean };
+  notes?: string;
+  representativeName: string;
+  date: string;
+  signature?: string;
+}
+
+/** Agrega (ES + EN) la carta de terminación del Service Agreement al PDF, en páginas nuevas */
+function drawServiceTerminationLetter(doc: jsPDF, data: ServiceTerminationData) {
+  const m = 20;
+  const w = 170;
+  const fs = 9;
+  const ls = 4.2;
+  const co = CARRIER_58_LOGISTICS;
+  const signedEs = data.agreementDate ? ` firmado el ${data.agreementDate}` : '';
+  const signedEn = data.agreementDate ? ` signed on ${data.agreementDate}` : '';
+
+  const header = (title: string) => {
+    let y = 20;
+    doc.setFontSize(13);
+    doc.setFont('helvetica', 'bold');
+    doc.text(co.name, 105, y, { align: 'center' });
+    y += 5;
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`${co.address} — MC# ${co.mc} — USDOT# ${co.dot}`, 105, y, { align: 'center' });
+    y += 8;
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    doc.text(title, 105, y, { align: 'center' });
+    y += 5;
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
+    doc.text('(Service Agreement)', 105, y, { align: 'center' });
+    y += 3;
+    doc.setLineWidth(0.5);
+    doc.line(m, y, m + w, y);
+    return y + 9;
+  };
+
+  const footer = (y0: number, es: boolean) => {
+    let y = y0 + 6;
+    if (y > 235) { doc.addPage(); y = 20; }
+    doc.setFontSize(fs);
+    doc.setFont('helvetica', 'normal');
+    doc.text(es ? 'Atentamente,' : 'Sincerely,', m, y);
+    doc.text(es ? 'Recibido por:' : 'Received by:', 115, y);
+    y += 5;
+    if (data.signature) addSignatureImage(doc, data.signature, m, y - 2, 50, 15);
+    y += 16;
+    doc.text('_______________________________', m, y - 2);
+    doc.text('_______________________________', 115, y - 2);
+    y += 3;
+    doc.setFont('helvetica', 'bold');
+    doc.text(data.representativeName, m, y);
+    doc.text(data.driverName, 115, y);
+    doc.setFont('helvetica', 'normal');
+    doc.text(es ? 'Representante autorizado' : 'Authorized Representative', m, y + 5);
+    doc.text(co.name, m, y + 10);
+    doc.text(es ? 'Fecha: ________________' : 'Date: ________________', 115, y + 5);
+  };
+
+  const deductionLines = (es: boolean): string[] => {
+    const out: string[] = [];
+    if (data.deductions.noNotice) out.push(es
+      ? 'USD $100 por terminar el contrato sin respetar el aviso previo de una (1) semana (Cláusula Tercera).'
+      : 'USD $100 for terminating the agreement without the one (1) week prior notice (Third Clause).');
+    if (data.deductions.earlyExit) out.push(es
+      ? 'USD $300 por retiro antes de completar tres (3) meses de trabajo efectivo (Cláusula Cuarta).'
+      : 'USD $300 for early withdrawal before completing three (3) months of effective work (Fourth Clause).');
+    return out;
+  };
+
+  const body = (es: boolean) => {
+    let y = header(es ? 'CARTA DE TERMINACIÓN DEL CONTRATO DE SERVICIOS DE DISPATCH' : 'DISPATCHING SERVICES AGREEMENT TERMINATION LETTER');
+    doc.setFontSize(fs);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Charlotte, NC. ${es ? 'Fecha' : 'Date'}: ${data.date}`, m, y);
+    y += 7;
+    doc.text(es ? 'Para:' : 'To:', m, y);
+    doc.setFont('helvetica', 'bold');
+    doc.text(data.driverName, m + 12, y);
+    doc.setFont('helvetica', 'normal');
+    y += 5;
+    if (data.driverAddress?.trim()) { doc.text(data.driverAddress.trim(), m + 12, y); y += 5; }
+    y += 4;
+
+    const intro = es ? {
+      company: `Por medio de la presente, ${co.name} ("LA EMPRESA") le notifica formalmente la terminación del Contrato de Servicios de Dispatch (Service Agreement)${signedEs}, conforme a su Cláusula Tercera. La notificación se realiza el ${data.noticeDate} y la terminación será efectiva el ${data.effectiveDate}.`,
+      driver: `Por medio de la presente, ${co.name} ("LA EMPRESA") deja constancia de que el ${data.noticeDate} usted ("EL DRIVER") notificó su decisión de terminar el Contrato de Servicios de Dispatch (Service Agreement)${signedEs}. LA EMPRESA acepta dicha terminación, la cual será efectiva el ${data.effectiveDate}.`,
+      mutual: `Por medio de la presente, ${co.name} ("LA EMPRESA") y usted ("EL DRIVER") dejan constancia de que, de mutuo acuerdo, dan por terminado el Contrato de Servicios de Dispatch (Service Agreement)${signedEs}. La terminación será efectiva el ${data.effectiveDate}.`,
+    } : {
+      company: `By means of this letter, ${co.name} ("THE COMPANY") formally notifies you of the termination of the Dispatching Services Agreement (Service Agreement)${signedEn}, pursuant to its Third Clause. This notice is given on ${data.noticeDate} and the termination will be effective on ${data.effectiveDate}.`,
+      driver: `By means of this letter, ${co.name} ("THE COMPANY") acknowledges that on ${data.noticeDate} you ("THE DRIVER") gave notice of your decision to terminate the Dispatching Services Agreement (Service Agreement)${signedEn}. THE COMPANY accepts such termination, which will be effective on ${data.effectiveDate}.`,
+      mutual: `By means of this letter, ${co.name} ("THE COMPANY") and you ("THE DRIVER") acknowledge that, by mutual agreement, the Dispatching Services Agreement (Service Agreement)${signedEn} is terminated. The termination will be effective on ${data.effectiveDate}.`,
+    };
+    y = writeBlock(doc, intro[data.initiator], m, y, fs, w, false, ls);
+    y += 4;
+
+    if (data.notes?.trim()) {
+      y = writeBlock(doc, `${es ? 'Observaciones' : 'Remarks'}: ${data.notes.trim()}`, m, y, fs, w, false, ls);
+      y += 4;
+    }
+
+    y = writeHeading(doc, es ? '1. Cargas pendientes y pagos' : '1. Pending loads and payments', m, y);
+    y = writeBlock(doc, es
+      ? 'Toda carga asignada antes de la fecha efectiva deberá ser completada y entregada, junto con su documentación (BOL/POD). Los pagos por las cargas completadas se liquidarán en el ciclo de pago habitual, descontando los cargos y deducciones que correspondan según el contrato.'
+      : 'Any load assigned before the effective date must be completed and delivered, together with its documentation (BOL/POD). Payments for completed loads will be settled in the regular payment cycle, less any charges and deductions applicable under the agreement.', m, y, fs, w, false, ls);
+    y += 4;
+
+    y = writeHeading(doc, es ? '2. Deducciones por terminación' : '2. Termination deductions', m, y);
+    const ded = deductionLines(es);
+    if (ded.length === 0) {
+      y = writeBlock(doc, es ? 'No se aplicarán deducciones por la terminación del contrato.' : 'No deductions will be applied for the termination of the agreement.', m, y, fs, w, false, ls);
+    } else {
+      y = writeBlock(doc, es ? 'Conforme al contrato, se aplicarán las siguientes deducciones en la liquidación final:' : 'Pursuant to the agreement, the following deductions will be applied in the final settlement:', m, y, fs, w, false, ls);
+      for (const d of ded) y = writeBlock(doc, `•  ${d}`, m + 3, y + 1, fs, w - 3, false, ls);
+    }
+    y += 4;
+
+    y = writeHeading(doc, es ? '3. Confidencialidad e identidad de la empresa' : '3. Confidentiality and company identity', m, y);
+    y = writeBlock(doc, es
+      ? `La obligación de confidencialidad de la Cláusula Octava sigue vigente después de la terminación. A partir de la fecha efectiva, EL DRIVER no podrá usar el nombre, la autoridad (MC/DOT), documentos ni ninguna otra información de ${co.name}, ni aceptar o transportar cargas en su nombre.`
+      : `The confidentiality obligation of the Eighth Clause remains in force after termination. As of the effective date, THE DRIVER may not use the name, operating authority (MC/DOT), documents or any other information of ${co.name}, nor accept or haul loads on its behalf.`, m, y, fs, w, false, ls);
+    y += 4;
+
+    y = writeBlock(doc, es
+      ? 'Agradecemos los servicios prestados y le deseamos éxito en sus próximos proyectos.'
+      : 'We appreciate the services provided and wish you success in your future endeavors.', m, y, fs, w, false, ls);
+    footer(y, es);
+  };
+
+  doc.addPage();
+  body(true);
+  doc.addPage();
+  body(false);
+}
+
 // ─── TERMINATION LETTER PDF (V1.2 — EN only) ───
 export function generateTerminationLetterPdf(data: {
   driverName: string;
@@ -750,6 +898,8 @@ export function generateTerminationLetterPdf(data: {
   representativeName: string;
   date: string;
   signature?: string;
+  /** Si viene, se agrega la carta de terminación del Service Agreement en el mismo PDF */
+  service?: ServiceTerminationData;
 }): Blob {
   const doc = new jsPDF();
   const m = 20;
@@ -837,6 +987,8 @@ export function generateTerminationLetterPdf(data: {
   doc.text('Authorized Representative', m, y);
   y += 5;
   doc.text(co, m, y);
+
+  if (data.service) drawServiceTerminationLetter(doc, data.service);
 
   return doc.output('blob');
 }
