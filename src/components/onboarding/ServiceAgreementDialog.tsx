@@ -55,14 +55,14 @@ export default function ServiceAgreementDialog({ open, onOpenChange, driverName,
           {/* ═══ FULL CONTRACT TEXT — SPANISH ═══ */}
           <div className="border rounded-lg p-4 space-y-3 text-xs leading-relaxed max-h-[400px] overflow-y-auto bg-white">
             <div className="text-center mb-4">
-              <p className="text-[10px] text-muted-foreground">58 Logistics LLC — 3416 N Wind Place, Charlotte, NC. 28210 — (980) 202-3130</p>
+              <p className="text-[10px] text-muted-foreground">58 Logistics LLC — 1634 N Wind Pl Apt 206, Charlotte, NC. 28210 — (980) 202-3130</p>
             </div>
             <h3 className="font-bold text-sm text-center">CONTRATO DE SERVICIOS DE DISPATCH</h3>
 
             <p>En la ciudad de Charlotte, NC, Fecha: {today}</p>
 
             <h4 className="font-bold">REUNIDOS:</h4>
-            <p>De una parte, 58 Logistics LLC, representada por su apoderado legal, con domicilio en 3416 N Wind Place, Charlotte, NC. 28210, en adelante "LA EMPRESA".</p>
+            <p>De una parte, 58 Logistics LLC, representada por su apoderado legal, con domicilio en 1634 N Wind Pl Apt 206, Charlotte, NC. 28210, en adelante "LA EMPRESA".</p>
             <p>De la otra parte: <strong>{driverName}</strong>, mayor de edad, con domicilio en: <strong>{address || '_______________'}</strong>, en adelante "EL DRIVER".</p>
 
             <h4 className="font-bold">EXPONEN:</h4>
@@ -127,7 +127,7 @@ export default function ServiceAgreementDialog({ open, onOpenChange, driverName,
               <p className="mt-2">In the city of Charlotte, NC, Date: {today}</p>
 
               <h4 className="font-bold mt-3">PARTIES:</h4>
-              <p>On one side, 58 Logistics LLC, represented by its legal representative, with address at 3416 N Wind Place, Charlotte, NC 28210, hereinafter referred to as "THE COMPANY".</p>
+              <p>On one side, 58 Logistics LLC, represented by its legal representative, with address at 1634 N Wind Pl Apt 206, Charlotte, NC 28210, hereinafter referred to as "THE COMPANY".</p>
               <p>On the other side, <strong>{driverName}</strong>, of legal age, with address at <strong>{address || '_______________'}</strong>, hereinafter referred to as "THE DRIVER."</p>
 
               <h4 className="font-bold mt-3">RECITALS:</h4>

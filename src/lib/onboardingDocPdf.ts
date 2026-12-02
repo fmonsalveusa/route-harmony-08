@@ -473,7 +473,7 @@ export function generateServiceAgreementPdf(data: {
   // Header
   doc.setFontSize(8);
   doc.setFont('helvetica', 'normal');
-  doc.text('58 Logistics LLC — 3416 N Wind Place, Charlotte, NC. 28210 — (980) 202-3130', 105, y, { align: 'center' });
+  doc.text('58 Logistics LLC — 1634 N Wind Pl Apt 206, Charlotte, NC. 28210 — (980) 202-3130', 105, y, { align: 'center' });
   y += 10;
 
   doc.setFontSize(13);
@@ -487,7 +487,7 @@ export function generateServiceAgreementPdf(data: {
   y += 2;
 
   y = writeHeading(doc, 'REUNIDOS:', m, y);
-  y = writeBlock(doc, 'De una parte, 58 Logistics LLC, representada por su apoderado legal, con domicilio en 3416 N Wind Place, Charlotte, NC. 28210, en adelante "LA EMPRESA".', m, y, 8, w);
+  y = writeBlock(doc, 'De una parte, 58 Logistics LLC, representada por su apoderado legal, con domicilio en 1634 N Wind Pl Apt 206, Charlotte, NC. 28210, en adelante "LA EMPRESA".', m, y, 8, w);
   y += 2;
   y = writeBlock(doc, `De la otra parte: ${data.driverName}, mayor de edad, con domicilio en: ${data.address}, en adelante "EL DRIVER".`, m, y, 8, w);
   y += 4;
@@ -540,7 +540,7 @@ export function generateServiceAgreementPdf(data: {
   y += 2;
 
   y = writeHeading(doc, 'PARTIES:', m, y);
-  y = writeBlock(doc, 'On one side, 58 Logistics LLC, represented by its legal representative, with address at 3416 N Wind Place, Charlotte, NC 28210, hereinafter referred to as "THE COMPANY".', m, y, 8, w);
+  y = writeBlock(doc, 'On one side, 58 Logistics LLC, represented by its legal representative, with address at 1634 N Wind Pl Apt 206, Charlotte, NC 28210, hereinafter referred to as "THE COMPANY".', m, y, 8, w);
   y += 2;
   y = writeBlock(doc, `On the other side, ${data.driverName}, of legal age, with address at ${data.address}, hereinafter referred to as "THE DRIVER."`, m, y, 8, w);
   y += 4;
