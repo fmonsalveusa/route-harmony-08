@@ -1853,11 +1853,13 @@ const Tracking = () => {
                     </div>
 
                     {/* Cargas en cola: después de la actual (Dispatched sin arrancar y Planned), estilo lista de Google */}
-                    {nextLoads.length > 0 && (
-                      <div className="mx-3 mt-2 rounded-2xl bg-[#fff4e5] border border-[#fad2b4] dark:bg-orange-950/30 dark:border-orange-900/50 overflow-hidden">
-                        <p className="px-3 pt-2 pb-1 text-[11px] font-medium text-[#8a4b00] dark:text-orange-200">
-                          {/* Si todas ya arrancaron (In Transit o más), son cargas que hace al mismo tiempo */}
-                          {activeLoad && nextLoads.every((l: any) => (STATUS_PROGRESS[l.status] ?? 0) >= 2)
+                    {nextLoads.length > 0 && (() => {
+                      // Si todas ya arrancaron (In Transit o más), son cargas que hace al mismo tiempo: sección en verde
+                      const simultaneous = !!activeLoad && nextLoads.every((l: any) => (STATUS_PROGRESS[l.status] ?? 0) >= 2);
+                      return (
+                      <div className={`mx-3 mt-2 rounded-2xl overflow-hidden border ${simultaneous ? 'bg-[#e6f4ea] border-[#a8dab5] dark:bg-green-950/30 dark:border-green-900/50' : 'bg-[#fff4e5] border-[#fad2b4] dark:bg-orange-950/30 dark:border-orange-900/50'}`}>
+                        <p className={`px-3 pt-2 pb-1 text-[11px] font-medium ${simultaneous ? 'text-[#0d652d] dark:text-green-200' : 'text-[#8a4b00] dark:text-orange-200'}`}>
+                          {simultaneous
                             ? (nextLoads.length > 1 ? 'Cargas simultáneas' : 'Carga simultánea')
                             : activeLoad ? (nextLoads.length > 1 ? 'Siguientes cargas' : 'Siguiente carga') : (nextLoads.length > 1 ? 'Próximas cargas' : 'Próxima carga')}
                         </p>
@@ -1870,17 +1872,17 @@ const Tracking = () => {
                               key={l.id}
                               type="button"
                               onClick={(e) => { e.stopPropagation(); navigate(`/loads?openLoad=${l.id}`); }}
-                              className="group w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-[#ffe8cc] dark:hover:bg-orange-900/30 transition-colors border-t border-[#fbe3cf] dark:border-orange-900/40 first-of-type:border-t-0"
+                              className={`group w-full flex items-center gap-3 px-3 py-2 text-left transition-colors border-t first-of-type:border-t-0 ${simultaneous ? 'hover:bg-[#ceead6] dark:hover:bg-green-900/30 border-[#c6e7cf] dark:border-green-900/40' : 'hover:bg-[#ffe8cc] dark:hover:bg-orange-900/30 border-[#fbe3cf] dark:border-orange-900/40'}`}
                               title="Abrir carga"
                             >
-                              <span className={`h-8 w-8 shrink-0 rounded-full flex items-center justify-center ${planned ? 'bg-[#ffdcc1] text-[#2f1500]' : 'bg-[#e37400] text-white'}`}>
+                              <span className={`h-8 w-8 shrink-0 rounded-full flex items-center justify-center ${planned ? 'bg-[#ffdcc1] text-[#2f1500]' : started ? 'bg-[#188038] text-white' : 'bg-[#e37400] text-white'}`}>
                                 <Package className="h-4 w-4" />
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm text-[#1f1f1f] dark:text-foreground">
                                   {extractCityState(l.origin || '')} <span className="text-[#747775]">→</span> {extractCityState(l.destination || '')}
                                 </span>
-                                <span className="block truncate text-xs text-[#6b4a2b] dark:text-orange-200/80">
+                                <span className={`block truncate text-xs ${simultaneous ? 'text-[#0d652d] dark:text-green-200/80' : 'text-[#6b4a2b] dark:text-orange-200/80'}`}>
                                   #{l.reference_number}
                                   {l.pickup_date ? ` · Pickup ${format(parseISO(l.pickup_date), 'MMM d')}` : ''}
                                   {l.delivery_date ? ` · Entrega ${format(parseISO(l.delivery_date), 'MMM d')}` : ''}
@@ -1889,12 +1891,13 @@ const Tracking = () => {
                               <span className={`shrink-0 h-6 inline-flex items-center rounded-lg px-2 text-[11px] font-medium ${planned ? 'bg-white border border-[#f4b98a] text-[#8a4b00] dark:bg-transparent dark:text-orange-200' : started ? 'bg-[#188038] text-white' : 'bg-[#e37400] text-white'}`}>
                                 {planned ? 'Planned' : (statusLabels[l.status] || l.status)}
                               </span>
-                              <ChevronRight className="h-4 w-4 shrink-0 text-[#8a4b00] opacity-0 group-hover:opacity-100 transition-opacity" />
+                              <ChevronRight className={`h-4 w-4 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity ${simultaneous ? 'text-[#0d652d]' : 'text-[#8a4b00]'}`} />
                             </button>
                           );
                         })}
                       </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Acciones */}
                     <div className="flex items-center gap-1 mt-1.5 px-3 pb-2">
