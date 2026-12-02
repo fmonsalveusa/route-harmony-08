@@ -28,6 +28,33 @@ const INITIATORS: { id: ServiceTerminationInitiator; label: string }[] = [
   { id: 'mutual', label: 'Mutuo acuerdo' },
 ];
 
+// Firma fija de Francisco Monsalve (bucket privado driver-documents)
+const SAVED_SIGNATURE_PATH = '_company/signature_francisco_monsalve.jpg';
+const SAVED_SIGNATURE_NAME = 'Francisco Monsalve';
+
+/** Descarga la firma guardada y la pasa a PNG con fondo transparente */
+async function loadSavedSignature(): Promise<string | null> {
+  const { data } = await supabase.storage.from('driver-documents').createSignedUrl(SAVED_SIGNATURE_PATH, 300);
+  if (!data?.signedUrl) return null;
+  const blob = await (await fetch(data.signedUrl)).blob();
+  const src = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const px = ctx.getImageData(0, 0, c.width, c.height);
+    for (let i = 0; i < px.data.length; i += 4) {
+      if (px.data[i] > 200 && px.data[i + 1] > 200 && px.data[i + 2] > 200) px.data[i + 3] = 0;
+    }
+    ctx.putImageData(px, 0, 0);
+    return c.toDataURL('image/png');
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
+
 const iso = (d: Date) => format(d, 'yyyy-MM-dd');
 const us = (s: string) => (s ? format(parseISO(s), 'MM/dd/yyyy') : '');
 
@@ -39,6 +66,8 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
   const [loading, setLoading] = useState(false);
   const [representative, setRepresentative] = useState('');
   const [signature, setSignature] = useState<string | null>(null);
+  const [useSaved, setUseSaved] = useState(true);
+  const [savedSig, setSavedSig] = useState<string | null>(null);
   const [fetchedTruck, setFetchedTruck] = useState<any>(null);
   // Service Agreement
   const [initiator, setInitiator] = useState<ServiceTerminationInitiator>('company');
@@ -51,9 +80,11 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
 
   useEffect(() => {
     if (open) {
-      setRepresentative('');
+      setRepresentative(SAVED_SIGNATURE_NAME);
       setSignature(null);
+      setUseSaved(true);
       setFetchedTruck(null);
+      if (!savedSig) loadSavedSignature().then(setSavedSig).catch(() => setSavedSig(null));
       setInitiator('company');
       setAgreementDate(driver?.hire_date ? String(driver.hire_date).slice(0, 10) : '');
       setNoticeDate(iso(new Date()));
@@ -90,7 +121,8 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
       toast({ title: 'Please enter the representative name', variant: 'destructive' });
       return;
     }
-    if (!signature) {
+    const sig = useSaved ? savedSig : signature;
+    if (!sig) {
       toast({ title: 'Please sign before generating', variant: 'destructive' });
       return;
     }
@@ -108,7 +140,7 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
         licensePlate: truck?.license_plate || '',
         representativeName: representative,
         date: dateStr,
-        signature: signature || undefined,
+        signature: sig,
         service: {
           driverName: driver.name,
           driverAddress: address,
@@ -120,7 +152,7 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
           notes,
           representativeName: representative.trim(),
           date: dateStr,
-          signature,
+          signature: sig,
         },
       });
 
@@ -225,8 +257,20 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
           </div>
 
           <div className="border-t pt-3">
-            <Label>Signature</Label>
-            <SignaturePad onSignatureChange={setSignature} height={120} />
+            <div className="flex items-center justify-between">
+              <Label>Signature</Label>
+              <label className="flex items-center gap-1.5 text-xs cursor-pointer text-[#444746] dark:text-muted-foreground">
+                <Checkbox checked={useSaved} onCheckedChange={v => setUseSaved(!!v)} />
+                Usar firma guardada
+              </label>
+            </div>
+            {useSaved ? (
+              <div className="mt-1 h-[120px] rounded-lg border border-[#c4c7c5] dark:border-border bg-white flex items-center justify-center">
+                {savedSig ? <img src={savedSig} alt="Firma guardada" className="max-h-[110px]" /> : <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
+              </div>
+            ) : (
+              <SignaturePad onSignatureChange={setSignature} height={120} />
+            )}
           </div>
         </div>
 
