@@ -242,9 +242,10 @@
 .du-pop .du-gps { font-size: 11px; color: #4b5563; line-height: 1.35; }
 
 /* Lista de cargas: ✕ no le sirve al driver (apagada), ✓ le sirve; 📍 DH-O real desde el GPS */
-dat-result-row.du-fit-bad { opacity: 0.38; transition: opacity 0.15s; }
-dat-result-row.du-fit-bad:hover { opacity: 1; }
-dat-result-row.du-fit-good { box-shadow: inset 4px 0 0 #188038; }
+/* dat-result-row es display:contents: el estilo va en su .row-cells */
+dat-result-row.du-fit-bad > .row-cells { opacity: 0.35; transition: opacity 0.15s; }
+dat-result-row.du-fit-bad > .row-cells:hover { opacity: 1; }
+dat-result-row.du-fit-good > .row-cells { box-shadow: inset 4px 0 0 #188038; }
 .du-fit {
   display: inline-flex; align-items: center; justify-content: center;
   width: 16px; height: 16px; margin-right: 4px; border-radius: 50%;
