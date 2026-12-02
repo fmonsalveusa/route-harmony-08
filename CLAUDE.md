@@ -202,6 +202,16 @@ DAT Driver Tabs se instala desde la Chrome Web Store (se actualiza sola). El Asi
 
 5. **VIN problemáticos** — Unit 222 con 19 caracteres, units 210/224 con VIN duplicado, 7 sin VIN.
 
+## Carta de terminación del driver (2026-12-02)
+
+Botón 📄 "Termination Letter" en Drivers (`src/components/TerminationLetterDialog.tsx`, PDF en `generateTerminationLetterPdf` de `src/lib/onboardingDocPdf.ts`). Genera UN solo PDF con dos cartas:
+- Pág. 1: terminación del Leasing Agreement (la de siempre, en inglés, con datos del camión).
+- Págs. 2–3: terminación del Service Agreement (`drawServiceTerminationLetter`), español + inglés, la emite siempre 58 Logistics (MC/DOT de `CARRIER_58_LOGISTICS`). Campos: quién termina (empresa / driver / mutuo acuerdo), firma del contrato (default `hire_date`), fecha del aviso, fecha efectiva, deducciones ($100 sin 1 semana de aviso y $300 antes de 3 meses: se marcan solas solo si termina el driver; + deducciones adicionales con monto y motivo, total al final si hay más de una), observaciones. Cláusula 1: el pago de la última carga sale cuando el factoring confirme que no hay chargebacks.
+- Firma de la empresa: fija por defecto ("Usar firma guardada"), imagen privada en `driver-documents/_company/signature_francisco_monsalve.jpg` (se pasa a PNG transparente en el navegador). Representante por defecto: Francisco Monsalve.
+- Se guarda en `drivers.termination_letter_url` y además crea sola una solicitud de firma en Documents (tabla `documents`, campos firma + fecha del driver en "Recibido por" de las págs. 2 y 3, mismo `groupId` = firma una vez; posiciones calculadas por el PDF con `signSpots`). Vence en 7 días.
+- Casilla "Enviar el enlace de firma al grupo de WhatsApp" (default marcada, si el driver tiene `whatsapp_group_id`): lo manda por `whatsapp-groups` action `broadcast`. Ventana final con enlace, Copiar y Enviar/Reenviar al grupo.
+- Dirección correcta de 58 Logistics: **1634 N Wind Pl Apt 206, Charlotte, NC 28210** (corregida también en el Service Agreement; antes decía 3416).
+
 ## App móvil (driver e investor) — estilo Material 3 / Google
 
 Hecho el 2026-11-20 (solo diseño, sin tocar lógica de GPS, fotos, escáner ni firmas):
