@@ -5,9 +5,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Loader2, FileText, Plus, X } from 'lucide-react';
+import { Loader2, FileText, Plus, X, Copy, Check, MessageCircle } from 'lucide-react';
+import { v4 as uuidv4 } from 'uuid';
+import { saveDocument } from '@/store/signing-documents';
+import { getSigningUrl } from '@/lib/signing-url';
+import type { DocumentField } from '@/types/document';
 import { DbDriver } from '@/hooks/useDrivers';
-import { generateTerminationLetterPdf, ServiceTerminationInitiator } from '@/lib/onboardingDocPdf';
+import { generateTerminationLetterPdf, ServiceTerminationInitiator, SignSpot } from '@/lib/onboardingDocPdf';
 import SignaturePad from '@/components/onboarding/SignaturePad';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
@@ -55,6 +59,11 @@ async function loadSavedSignature(): Promise<string | null> {
   }
 }
 
+const blobToDataUrl = (b: Blob) => new Promise<string>((res, rej) => {
+  const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(b);
+});
+const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+
 const iso = (d: Date) => format(d, 'yyyy-MM-dd');
 const us = (s: string) => (s ? format(parseISO(s), 'MM/dd/yyyy') : '');
 
@@ -79,6 +88,12 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
   const [notes, setNotes] = useState('');
   // Deducciones adicionales: monto + motivo (violación de cláusula, multa pendiente, etc.)
   const [extras, setExtras] = useState<{ amount: string; reason: string }[]>([]);
+  // Resultado: carta guardada + enlace de firma para el driver
+  const [savedPath, setSavedPath] = useState<string | null>(null);
+  const [signLink, setSignLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [groupState, setGroupState] = useState<'none' | 'sending' | 'sent' | 'failed'>('none');
+  const [sendToDriverGroup, setSendToDriverGroup] = useState(true);
 
   useEffect(() => {
     if (open) {
@@ -93,6 +108,11 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
       setEffectiveDate(iso(new Date()));
       setNotes('');
       setExtras([]);
+      setSavedPath(null);
+      setSignLink(null);
+      setCopied(false);
+      setGroupState('none');
+      setSendToDriverGroup(true);
       // Always fetch the truck directly from DB using the driver's truck_id
       if (driver?.truck_id) {
         supabase.from('trucks' as any).select('*').eq('id', driver.truck_id).maybeSingle()
@@ -138,6 +158,7 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
     const extraDeductions = extras.map(d => ({ amount: num(d.amount), reason: d.reason })).filter(d => d.amount > 0);
 
     setLoading(true);
+    const signSpots: SignSpot[] = [];
     try {
       const dateStr = format(new Date(), 'MM/dd/yyyy');
       const blob = generateTerminationLetterPdf({
@@ -163,6 +184,7 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
           representativeName: representative.trim(),
           date: dateStr,
           signature: sig,
+          signSpots,
         },
       });
 
@@ -173,15 +195,114 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
       const { error: updateError } = await supabase.from('drivers' as any).update({ termination_letter_url: path } as any).eq('id', driver.id);
       if (updateError) throw updateError;
 
-      toast({ title: 'Termination letter generated and saved' });
-      onSuccess(driver.id, path);
-      onOpenChange(false);
+      setSavedPath(path);
+
+      // Solicitud de firma para el driver (firma + fecha en la carta del Service Agreement, ES y EN)
+      try {
+        const fields: DocumentField[] = signSpots.map(s => ({
+          id: uuidv4(),
+          type: s.type,
+          page: s.page,
+          x: s.x, y: s.y, width: s.width, height: s.height,
+          required: true,
+          groupId: s.type === 'signature' ? 'driver-signature' : 'driver-date',
+          label: s.type === 'signature' ? 'Firma del driver' : 'Fecha',
+        }));
+        const id = uuidv4();
+        await saveDocument({
+          id,
+          fileName: `Termination Letter - ${driver.name}.pdf`,
+          fileData: await blobToDataUrl(blob),
+          status: 'pending',
+          createdAt: Date.now(),
+          expiresAt: Date.now() + SEVEN_DAYS,
+          fields,
+          recipientEmail: driver.email || undefined,
+          signerName: driver.name,
+        });
+        const link = getSigningUrl(id);
+        setSignLink(link);
+        toast({ title: 'Carta guardada y enlace de firma listo' });
+        // Se manda solo al grupo de WhatsApp del driver
+        if (groupId && sendToDriverGroup) await sendToGroup(link);
+      } catch (e: any) {
+        toast({ title: 'La carta se guardó, pero no se pudo crear la solicitud de firma', description: e.message, variant: 'destructive' });
+        finish(path);
+      }
     } catch (err: any) {
       toast({ title: 'Error generating letter', description: err.message, variant: 'destructive' });
     } finally {
       setLoading(false);
     }
   };
+
+  // Al cerrar después de guardar, avisa a la lista para refrescar
+  function finish(path = savedPath) {
+    if (path) onSuccess(driver!.id, path);
+    onOpenChange(false);
+  }
+
+  const groupId: string | null = (driver as any).whatsapp_group_id || null;
+  const groupName: string = (driver as any).whatsapp_group_name || '';
+
+  async function sendToGroup(link: string) {
+    if (!groupId) return;
+    setGroupState('sending');
+    try {
+      const message = `Hola ${driver!.name.split(' ')[0]}, te enviamos la carta de terminación del contrato con 58 Logistics LLC. Por favor fírmala en este enlace (vence en 7 días):\n${link}`;
+      const { data, error } = await supabase.functions.invoke('whatsapp-groups', {
+        body: { action: 'broadcast', group_ids: [{ id: groupId, name: groupName }], message },
+      });
+      if (error || data?.error || (data?.failed?.length ?? 0) > 0) {
+        throw new Error(data?.error || data?.failed?.[0]?.error || error?.message || 'No se pudo enviar');
+      }
+      setGroupState('sent');
+    } catch (e: any) {
+      setGroupState('failed');
+      toast({ title: 'No se pudo enviar al grupo de WhatsApp', description: e?.message, variant: 'destructive' });
+    }
+  }
+
+  const copyLink = async () => {
+    if (!signLink) return;
+    await navigator.clipboard.writeText(signLink);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  if (signLink) {
+    return (
+      <Dialog open={open} onOpenChange={o => { if (!o) finish(); }}>
+        <DialogContent className="max-w-md rounded-[28px] border-0 bg-[#f8fafd] dark:bg-background">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-[22px] leading-7 font-normal text-[#1f1f1f] dark:text-foreground"><Check className="h-5 w-5 text-[#188038]" /> Carta lista</DialogTitle>
+            <DialogDescription className="text-sm text-[#444746] dark:text-muted-foreground">Quedó guardada en los documentos de {driver.name}. El enlace de firma vence en 7 días; la carta firmada queda en Documents.</DialogDescription>
+          </DialogHeader>
+          <div className={`rounded-xl px-3 py-2 text-sm ${groupState === 'sent' ? 'bg-[#e6f4ea] text-[#0d652d]' : groupState === 'failed' ? 'bg-[#fce8e6] text-[#b3261e]' : 'bg-[#f0f4f9] text-[#444746]'}`}>
+            {!groupId && 'El driver no tiene grupo de WhatsApp asignado: copia el enlace y mándaselo.'}
+            {groupId && groupState === 'none' && `No se envió al grupo ${groupName}. Puedes enviarlo con el botón o copiar el enlace.`}
+            {groupId && groupState === 'sending' && <span className="flex items-center gap-1.5"><Loader2 className="h-4 w-4 animate-spin" /> Enviando al grupo {groupName}…</span>}
+            {groupId && groupState === 'sent' && <span className="flex items-center gap-1.5"><Check className="h-4 w-4" /> Enviado al grupo {groupName}</span>}
+            {groupId && groupState === 'failed' && `No se pudo enviar al grupo ${groupName}.`}
+          </div>
+          <div className="flex items-center gap-2">
+            <Input readOnly value={signLink} className="text-xs bg-white dark:bg-card rounded-lg" onFocus={e => e.target.select()} />
+            <Button onClick={copyLink} className="rounded-full px-4 bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-none gap-1.5 shrink-0">
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? 'Copiado' : 'Copiar'}
+            </Button>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-2">
+            {groupId && groupState !== 'sending' && (
+              <Button variant="outline" onClick={() => sendToGroup(signLink)} className="rounded-full px-4 shadow-none border-[#747775] text-[#188038] hover:bg-[#e6f4ea] hover:text-[#188038] gap-1.5 bg-transparent">
+                <MessageCircle className="h-4 w-4" /> {groupState === 'sent' ? 'Reenviar al grupo' : 'Enviar al grupo'}
+              </Button>
+            )}
+            <Button onClick={() => finish()} className="rounded-full px-5 bg-[#0b57d0] hover:bg-[#0842a0] text-white font-medium shadow-none">Listo</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -282,6 +403,17 @@ export function TerminationLetterDialog({ open, onOpenChange, driver, truck: tru
               <Label>Observaciones (opcional, sale en la carta)</Label>
               <Textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} className="mt-1" placeholder="Motivo u otra nota" />
             </div>
+          </div>
+
+          <div className="border-t pt-3">
+            {groupId ? (
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <Checkbox checked={sendToDriverGroup} onCheckedChange={v => setSendToDriverGroup(!!v)} />
+                Enviar el enlace de firma al grupo de WhatsApp ({groupName || 'del driver'})
+              </label>
+            ) : (
+              <p className="text-xs text-muted-foreground">El driver no tiene grupo de WhatsApp asignado: al final te queda el enlace para copiarlo.</p>
+            )}
           </div>
 
           <div className="border-t pt-3">

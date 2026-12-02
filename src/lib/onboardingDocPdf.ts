@@ -753,7 +753,12 @@ export interface ServiceTerminationData {
   representativeName: string;
   date: string;
   signature?: string;
+  /** Si viene, se llena con la posición (en % de la página) de la firma y fecha del driver en cada página */
+  signSpots?: SignSpot[];
 }
+
+/** Lugar donde firma el driver (coordenadas en % de la página, página 1-based) */
+export interface SignSpot { page: number; type: 'signature' | 'date'; x: number; y: number; width: number; height: number }
 
 /** Agrega (ES + EN) la carta de terminación del Service Agreement al PDF, en páginas nuevas */
 function drawServiceTerminationLetter(doc: jsPDF, data: ServiceTerminationData) {
@@ -796,6 +801,12 @@ function drawServiceTerminationLetter(doc: jsPDF, data: ServiceTerminationData) 
     doc.text(es ? 'Atentamente,' : 'Sincerely,', m, y);
     doc.text(es ? 'Recibido por:' : 'Received by:', 115, y);
     y += 5;
+    const page = doc.getNumberOfPages();
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
+    const spot = (type: SignSpot['type'], x: number, top: number, wd: number, ht: number) =>
+      data.signSpots?.push({ page, type, x: (x / pw) * 100, y: (top / ph) * 100, width: (wd / pw) * 100, height: (ht / ph) * 100 });
+    spot('signature', 115, y - 2, 58, 15);
     if (data.signature) addSignatureImage(doc, data.signature, m, y - 2, 50, 15);
     y += 16;
     doc.text('_______________________________', m, y - 2);
@@ -808,6 +819,7 @@ function drawServiceTerminationLetter(doc: jsPDF, data: ServiceTerminationData) 
     doc.text(es ? 'Representante autorizado' : 'Authorized Representative', m, y + 5);
     doc.text(co.name, m, y + 10);
     doc.text(es ? 'Fecha: ________________' : 'Date: ________________', 115, y + 5);
+    spot('date', es ? 126 : 124.5, y + 1, 34, 5.5);
   };
 
   const money = (n: number) => `USD $${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
