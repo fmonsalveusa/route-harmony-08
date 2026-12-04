@@ -28,6 +28,7 @@ import { ExpiryIndicators } from '@/components/ExpiryIndicators';
 import { supabase } from '@/integrations/supabase/client';
 import { formatPhone } from '@/lib/phoneUtils';
 import { useSearchParams } from 'react-router-dom';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 
 const driverStatusColor = (status: string) => {
   switch (status) {
@@ -69,7 +70,22 @@ const Drivers = () => {
   const { role, profile } = useAuth();
   const { data: eldStatus = {} } = useEldStatus();
   const { drivers, loading, createDriver, updateDriver, deleteDriver, uploadDocument, getDocSignedUrl, refetch, addDriverInvestor, removeDriverInvestor, updateDriverInvestor } = useDrivers();
-  const { trucks } = useTrucks();
+  const { trucks, updateTruck } = useTrucks();
+  // Al poner un driver Inactive se ofrece desactivar también su camión
+  const [truckToDeactivate, setTruckToDeactivate] = useState<{ id: string; unit: string; driverName: string } | null>(null);
+  const offerTruckDeactivation = (driver: DbDriver) => {
+    const t = driver.truck_id ? trucks.find(t => String(t.id) === String(driver.truck_id)) : null;
+    if (t && t.status !== 'inactive') setTruckToDeactivate({ id: t.id, unit: String(t.unit_number), driverName: driver.name });
+  };
+  const changeDriverStatus = async (driver: DbDriver, status: string) => {
+    await updateDriver(driver.id, { status });
+    if (status === 'inactive' && driver.status !== 'inactive') offerTruckDeactivation(driver);
+  };
+  const confirmTruckDeactivation = async () => {
+    if (!truckToDeactivate) return;
+    await updateTruck(truckToDeactivate.id, { status: 'inactive' });
+    setTruckToDeactivate(null);
+  };
   const { dispatchers } = useDispatchers();
   const { investors } = useInvestors();
   const [search, setSearch] = useState('');
@@ -248,6 +264,9 @@ const Drivers = () => {
     }
     if (editingDriver) {
       await updateDriver(editingDriver.id, { ...data, ...docUrls });
+      if (data.status === 'inactive' && editingDriver.status !== 'inactive') {
+        offerTruckDeactivation({ ...editingDriver, truck_id: (data as any).truck_id ?? editingDriver.truck_id } as DbDriver);
+      }
     } else {
       await createDriver({ ...data, ...docUrls } as any);
     }
@@ -392,7 +411,7 @@ const Drivers = () => {
                         <StatusChipSelect
                           value={driver.status}
                           options={(['available', 'pending', 'inactive'] as const).map(v => ({ value: v, label: DRIVER_STATUS_LABEL[v], hint: STATUS_CHIP[v].hint, icon: STATUS_CHIP[v].icon, dot: STATUS_CHIP[v].dot, chip: STATUS_CHIP[v].chip }))}
-                          onChange={v => updateDriver(driver.id, { status: v })}
+                          onChange={v => changeDriverStatus(driver, v)}
                         />
                       </td>
                       <td className="px-3 py-2" onClick={e => e.stopPropagation()}>
@@ -587,6 +606,20 @@ const Drivers = () => {
         companyName={tenantName}
         onSuccess={() => { refetch(); setTerminationDriver(null); }}
       />
+      <AlertDialog open={!!truckToDeactivate} onOpenChange={open => !open && setTruckToDeactivate(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Desactivar también el camión?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {truckToDeactivate?.driverName} quedó Inactive. Su camión Unit #{truckToDeactivate?.unit} sigue activo. ¿Lo pasamos a Inactive también?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>No, dejarlo activo</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmTruckDeactivation}>Sí, desactivar camión</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
