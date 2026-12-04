@@ -105,6 +105,7 @@
 - Relación inversa: `drivers.truck_id` → `trucks.id` (NO es `trucks.driver_id`)
 - `service_type`: 'owner_operator', 'company_driver', etc.
 - Columnas de documentos: `leasing_agreement_url` (AG-AR), `leasing_agreement_58_url` (58 Logistics), `service_agreement_url`
+- **Driver Inactive** (2026-12-04): el camión NO se desactiva solo (no hay trigger). Al pasar un driver a Inactive (chip de la lista o Editar driver, `src/pages/Drivers.tsx`), si su camión sigue activo sale "¿Desactivar también el camión?" → Sí lo pasa a Inactive en Fleet. Los mensajes automáticos de WhatsApp (GPS, vencimientos del driver y del camión, envío manual) excluyen inactivos; los de carga (POD, pickup/delivery del día) y el aviso de documento firmado siguen saliendo si aplican. Los pagos no se afectan: los ya generados quedan y el trigger de factoring "ready" genera el pago igual; solo "Pago manual" no lista drivers inactivos (Fran lo quiere así).
 
 ### trucks
 - `id` (UUID), `unit_number`, `current_odometer`, `odometer_updated_at`
