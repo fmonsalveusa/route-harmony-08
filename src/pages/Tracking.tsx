@@ -710,15 +710,16 @@ const Tracking = () => {
     // Desempate: cuando dos cargas comparten delivery_date (ej. dos entregas el mismo d├¡a),
     // gana la de created_at m├ís reciente — la registrada despu├⌐s es la ├║ltima real.
     // TONU cuenta como "última carga": el camión se quedó en el pickup
-    supabase
-      .from('loads')
-      .select('id, driver_id, status, pickup_date, delivery_date, destination, created_at')
+    // delivered_at no está en los tipos generados (sí existe en la tabla)
+    (supabase.from('loads') as any)
+      .select('id, driver_id, status, pickup_date, delivery_date, delivered_at, destination, created_at')
       .in('driver_id', driverIds)
       .in('status', ['delivered', 'tonu'])
       .then(async ({ data: rows }) => {
         if (cancelled || !rows || rows.length === 0) return;
         // Fecha de cierre: la entrega; en TONU, el pickup
-        const endDate = (l: any) => String((l.status === 'tonu' ? l.pickup_date : l.delivery_date) || '').slice(0, 10);
+        // Si la carga no tiene delivery_date, se usa el día en que se marcó Delivered (si no, quedaba al final y ganaba una carga vieja)
+        const endDate = (l: any) => String((l.status === 'tonu' ? l.pickup_date : (l.delivery_date || l.delivered_at || l.pickup_date)) || '').slice(0, 10);
         const deliveredLoads = [...rows].sort((a, b) =>
           endDate(b).localeCompare(endDate(a)) || String(b.created_at).localeCompare(String(a.created_at)));
 
