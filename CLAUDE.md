@@ -94,6 +94,7 @@
 ### load_stops
 - `id`, `load_id`, `stop_type` (pickup/delivery), `address`, `stop_order`, `date`, `time` (TEXT), `photos` (JSONB), `tenant_id`
 - ⚠️ Al editar una carga, los stops se BORRAN y RECREAN con nuevos IDs. El código migra `pod_documents` por `stop_order` (no por address, porque puede haber paradas con la misma dirección)
+- **Orden de paradas** (2026-12-07): el formulario agrupa Pick Up / Delivery y "Agregar Pick Up" inserta después del último pickup, así que todo quedaba P→P→D→D. Con más de 2 paradas sale "Orden de la ruta" (`LoadFormDialog.tsx`, `moveStop`) con flechas ↑↓ para el orden real (ej. #2835704: P1 Rocky Mount → D1 West Nyack → P2 West Nyack → D2 Rocky Mount). Al reordenar, cada parada lleva su `origOrder` → `saveStops` recibe `source_order` y las fotos (`photos`), llegada/salida y `pod_documents` siguen a su parada. El detalle, el driver app y Tracking muestran por `stop_order`.
 
 ### pod_documents
 - `id`, `load_id`, `stop_id`, `file_url`, `file_name`, `file_type`, `tenant_id`, `created_at`
