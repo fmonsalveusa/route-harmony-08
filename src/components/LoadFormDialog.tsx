@@ -6,7 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
-import { Upload, FileText, Loader2, CheckCircle, AlertCircle, Eye, Download, X, Plus, Trash2, FileSignature, MapPin, User, DollarSign } from 'lucide-react';
+import { Upload, FileText, Loader2, CheckCircle, AlertCircle, Eye, Download, X, Plus, Trash2, FileSignature, MapPin, User, DollarSign, ArrowUp, ArrowDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
 import { deleteLoadRoute } from '@/lib/loadRoute';
@@ -30,6 +30,8 @@ interface StopEntry {
   time: string;
   shipper?: string;
   consignee?: string;
+  /** stop_order guardado (cargas existentes): al reordenar, las fotos siguen a su parada */
+  origOrder?: number;
 }
 
 interface LoadFormData {
@@ -342,6 +344,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
         // Sin esto, al guardar la edición se borraban los nombres de shipper/receiver
         shipper: s.shipper || '',
         consignee: s.consignee || '',
+        origOrder: s.stop_order,
       })));
     } else {
       setStopEntries([
@@ -379,6 +382,17 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
         // Delivery: agregar al final
         return [...prev, newStop];
       }
+    });
+  };
+
+  // Cambiar el orden de la ruta (ej. entregar y volver a cargar en el mismo sitio)
+  const moveStop = (index: number, dir: -1 | 1) => {
+    setStopEntries(prev => {
+      const j = index + dir;
+      if (j < 0 || j >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[j]] = [next[j], next[index]];
+      return next;
     });
   };
 
@@ -806,6 +820,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
         stop_type: s.stop_type,
         address: s.address,
         stop_order: i,
+        source_order: s.origOrder,
         date: s.date || undefined,
         time: s.time || undefined,
         shipper: s.shipper || undefined,
@@ -1141,6 +1156,34 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
                 ))}
               </div>
             ))}
+            {/* Orden real de la ruta: se puede mover cualquier parada (ej. P1 → D1 → P2 → D2) */}
+            {stopEntries.length > 2 && (() => {
+              let p = 0, d = 0;
+              return (
+                <div className="space-y-1 pt-1">
+                  <p className={G_LABEL}>Orden de la ruta</p>
+                  <div className="rounded-2xl bg-white dark:bg-background border border-[#e3e3e3] dark:border-border divide-y divide-[#f0f0f0] dark:divide-border">
+                    {stopEntries.map((s, i) => {
+                      const isP = s.stop_type === 'pickup';
+                      const tag = isP ? `P${++p}` : `D${++d}`;
+                      return (
+                        <div key={i} className="flex items-center gap-2 px-2 py-1">
+                          <span className="w-5 text-right text-xs text-muted-foreground">{i + 1}.</span>
+                          <span className={cn('shrink-0 w-7 h-6 rounded-full flex items-center justify-center text-[11px] font-medium text-white', isP ? 'bg-[#188038]' : 'bg-[#d93025]')}>{tag}</span>
+                          <span className="flex-1 truncate text-sm">{s.address || <span className="text-muted-foreground">(sin dirección)</span>}</span>
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 rounded-full" disabled={i === 0} onClick={() => moveStop(i, -1)} title="Subir">
+                            <ArrowUp className="h-4 w-4" />
+                          </Button>
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 rounded-full" disabled={i === stopEntries.length - 1} onClick={() => moveStop(i, 1)} title="Bajar">
+                            <ArrowDown className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </GSection>
 

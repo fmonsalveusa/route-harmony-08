@@ -26,6 +26,8 @@ export interface CreateStopInput {
   address: string;
   stop_order: number;
   date?: string;
+  /** stop_order que tenía esta parada antes de editar (si se reordenó): sus fotos/BOL la siguen */
+  source_order?: number;
 }
 
 const stopsQueryKey = (loadId: string) => ['load_stops', loadId];
@@ -89,7 +91,7 @@ export function useLoadStops(loadId?: string) {
       const tenant_id = await getTenantId();
       const inserts = newStops.map((s, i) => {
         const order = s.stop_order ?? i;
-        const existing = existingByOrder.get(order);
+        const existing = existingByOrder.get(s.source_order ?? order);
         return {
           load_id: targetLoadId,
           stop_type: s.stop_type,
@@ -121,9 +123,17 @@ export function useLoadStops(loadId?: string) {
           if (restoreError) console.error('Error restoring load stops:', restoreError);
         }
       } else if (insertedStops) {
-        // Migrar pod_documents a los nuevos stop_ids por stop_order
+        // Migrar pod_documents a los nuevos stop_ids por stop_order (o por el orden de antes si se reordenó)
+        const sourceByOrder = new Map<number, number>(newStops.map((s, i) => [s.stop_order ?? i, s.source_order ?? (s.stop_order ?? i)]));
+        // Primero se juntan todos los cambios y después se aplican, para que un reordenamiento no mueva dos veces el mismo documento
+        const moves: { from: string; to: string }[] = [];
         for (const newStop of insertedStops as any[]) {
-          const oldStop = existingByOrder.get(newStop.stop_order);
+          const oldStop = existingByOrder.get(sourceByOrder.get(newStop.stop_order) ?? newStop.stop_order);
+          if (oldStop?.id && oldStop.id !== newStop.id) moves.push({ from: oldStop.id, to: newStop.id });
+        }
+        for (const m of moves) {
+          const oldStop = { id: m.from };
+          const newStop = { id: m.to };
           if (oldStop?.id && oldStop.id !== newStop.id) {
             await supabase
               .from('pod_documents' as any)
