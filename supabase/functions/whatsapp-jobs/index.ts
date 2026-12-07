@@ -1,7 +1,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { loadHasPod, cityState, timeWindow, todayET, usDate, sleep } from "../_shared/loadHelpers.ts";
-import { logMessage, renderMessage, sendTextLogged, type MessageLog } from "../_shared/messaging.ts";
+import { logMessage, renderMessage, sendDocumentLogged, sendTextLogged, type MessageLog } from "../_shared/messaging.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -232,7 +232,7 @@ ${message}`,
 async function runDocumentSigned(supabase: Supa, tenant: any, documentId: string) {
   const { data: doc } = await supabase
     .from("documents")
-    .select("id, file_name, status, signer_name, recipient_email, signed_at")
+    .select("id, file_name, status, signer_name, recipient_email, signed_at, signed_file_data")
     .eq("id", documentId)
     .eq("tenant_id", tenant.id)
     .maybeSingle();
@@ -290,8 +290,43 @@ async function runDocumentSigned(supabase: Supa, tenant: any, documentId: string
       ...baseLog, recipientType: "driver", groupId: driver.whatsapp_group_id, message,
     });
     if (ok) sent++;
+    // Carta de terminación: además se le manda el PDF ya firmado a su grupo
+    if (String(d.file_name || "").startsWith("Termination Letter") && await sendSignedPdf(supabase, tenant, d, driver, baseLog)) sent++;
   }
   return { document_signed: sent };
+}
+
+/** Manda el PDF firmado al grupo del driver (una sola vez por documento) */
+async function sendSignedPdf(supabase: Supa, tenant: any, d: any, driver: any, baseLog: any) {
+  let path: string | null = d.signed_file_data ?? null;
+  // El PDF firmado puede guardarse un instante después de marcar "signed": se espera un poco
+  for (let i = 0; !path && i < 5; i++) {
+    await sleep(3000);
+    const { data } = await supabase.from("documents").select("signed_file_data").eq("id", d.id).maybeSingle();
+    path = (data as any)?.signed_file_data ?? null;
+  }
+  if (!path || path.startsWith("data:")) {
+    console.error(`Signed PDF not available for ${d.id}`);
+    return false;
+  }
+  const key = `docsigned:pdf:${d.id}`;
+  const { error: claimErr } = await supabase.from("whatsapp_message_log").insert({ tenant_id: tenant.id, message_key: key } as any);
+  if (claimErr) return false;
+  try {
+    const { data: signed, error } = await supabase.storage.from("driver-documents").createSignedUrl(path, 60 * 60 * 24 * 7);
+    if (error || !signed?.signedUrl) throw new Error(`Signed URL: ${error?.message}`);
+    const fileName = String(d.file_name).replace(/\.pdf$/i, "") + " (signed).pdf";
+    await sendDocumentLogged(supabase, {
+      ...baseLog, templateKey: "document_signed_pdf", recipientType: "driver", groupId: driver.whatsapp_group_id,
+      message: "Copia de la carta de terminación firmada.",
+    }, signed.signedUrl, fileName);
+    await sleep(SEND_GAP_MS);
+    return true;
+  } catch (e) {
+    await supabase.from("whatsapp_message_log").delete().eq("message_key", key);
+    console.error(`Signed PDF send failed (${d.id}):`, e);
+    return false;
+  }
 }
 
 // ─── Paradas de hoy ──────────────────────────────────────────────────────────
