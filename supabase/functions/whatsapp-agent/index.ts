@@ -1,11 +1,14 @@
 // deno-lint-ignore-file no-explicit-any
-// Agente de IA del número de WhatsApp para prospectos ((980) 457-6720, canal propio de Whapi).
-// Whapi manda cada mensaje entrante a esta función (webhook). El agente conversa con quien
+// Agente de IA de WhatsApp para prospectos. Dos entradas posibles:
+//  • número de la operación (980) 766-8815 por Kapso (API oficial, coexistencia): kapso-inbound
+//    reenvía cada mensaje con channel "kapso" y la respuesta sale por Kapso;
+//  • número propio del agente por Whapi (WHAPI_AGENT_TOKEN), si está configurado. El agente conversa con quien
 // escribe, le pide sus datos de a poco y le agenda la reunión en los horarios libres.
 // Solo contesta chats 1 a 1 de quien escribió primero; nunca inicia conversaciones.
 // Si alguien del equipo contesta desde el teléfono, el agente se calla con esa persona.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { sendWhapiAgentText, sendWhapiText, whapiAgentTyping } from "../_shared/whapi.ts";
+import { kapsoTyping, sendKapsoText } from "../_shared/kapso.ts";
 import { logMessage } from "../_shared/messaging.ts";
 
 const json = (body: unknown, status = 200) =>
@@ -166,6 +169,12 @@ type HistoryItem = { role: string; content: string; at?: string };
 const fmtWhen = (iso?: string) => iso
   ? new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit" })
   : "";
+
+/** Aviso en la campanita del TMS (no depende de Whapi) */
+async function notifyTms(supabase: any, tenant: any, title: string, message: string) {
+  await supabase.from("notifications").insert({ tenant_id: tenant.id, type: "whatsapp_message", title, message: message.slice(0, 300) })
+    .then(() => null, () => null);
+}
 
 async function notifyAdmin(supabase: any, tenant: any, text: string, name: string) {
   if (!tenant?.whatsapp_admin_group_id) return;
@@ -411,13 +420,14 @@ async function handleMessage(supabase: any, tenant: any, m: any) {
   await supabase.from("whatsapp_leads").upsert({
     phone,
     name: before?.name || name || null,
-    source: before?.source || "agent",
+    source: before?.source || (m?.channel === "kapso" ? "kapso" : "agent"),
     history: [...((before?.history as any[]) ?? []), { role: "user", content: text, at: now }].slice(-HISTORY_LIMIT),
     last_message_at: now,
     updated_at: now,
   }, { onConflict: "phone" });
 
-  if (isNew) {
+  // Por Kapso, el aviso de contacto nuevo ya lo da kapso-inbound (CRM + campanita)
+  if (isNew && m?.channel !== "kapso") {
     await notifyAdmin(supabase, tenant, [
       "🆕 Nuevo contacto en el WhatsApp del agente IA",
       `Nombre: ${name || "—"}`,
@@ -454,11 +464,14 @@ async function handleMessage(supabase: any, tenant: any, m: any) {
   const { data: latest } = await supabase.from("whatsapp_leads").select("last_message_at, handoff, history").eq("phone", phone).maybeSingle();
   if (!sameTime(latest?.last_message_at, now) || latest?.handoff) return;
 
+  const viaKapso = m?.channel === "kapso" && !!m?.phone_number_id;
   if (reply) {
-    await whapiAgentTyping(chatId, Math.min(8, 2 + reply.length / 60));
+    if (viaKapso) await kapsoTyping(m.phone_number_id, String(m.id));
+    else await whapiAgentTyping(chatId, Math.min(8, 2 + reply.length / 60));
     await sleep(Math.min(8000, 1500 + reply.length * 25));
     try {
-      await sendWhapiAgentText(chatId, reply);
+      if (viaKapso) await sendKapsoText(m.phone_number_id, phone, reply);
+      else await sendWhapiAgentText(chatId, reply);
       await logMessage(supabase, {
         tenantId: tenant.id, templateKey: "agent_reply", recipientType: "lead",
         recipientName: name || phone, groupId: chatId, message: reply, reference: "Agente IA",
@@ -498,7 +511,14 @@ async function handleMessage(supabase: any, tenant: any, m: any) {
     updated_at: new Date().toISOString(),
   }).eq("phone", phone);
 
+  if (ctx.booked) {
+    await notifyTms(supabase, tenant, "Reunión agendada por el agente IA",
+      `${profile.nombre || name || prettyPhone(phone)} · ${ctx.booked}${summary ? ` · ${summary}` : ""}`);
+  }
   if (ctx.handoff || (!reply && !ctx.booked)) {
+    await notifyTms(supabase, tenant,
+      ctx.handoff ? "El agente IA pasó un chat a una persona" : "El agente IA no pudo responder",
+      `${profile.nombre || name || prettyPhone(phone)}${ctx.handoff ? ` · Motivo: ${ctx.handoff}` : ""} · ${text.slice(0, 150)}`);
     await notifyAdmin(supabase, tenant, [
       ctx.handoff ? "⚠️ El agente IA pasó una conversación a una persona" : "⚠️ El agente IA no pudo responder",
       `Nombre: ${profile.nombre || name || "—"}`,
@@ -506,7 +526,9 @@ async function handleMessage(supabase: any, tenant: any, m: any) {
       ctx.handoff ? `Motivo: ${ctx.handoff}` : "",
       summary ? `Datos: ${summary}` : "",
       `Último mensaje: ${text.slice(0, 200)}`,
-      "Contéstale desde el teléfono del agente: al escribirle tú, el agente deja de responderle.",
+      viaKapso
+        ? "Contéstale desde el teléfono de la operación (980) 766-8815: al escribirle tú, el agente deja de responderle."
+        : "Contéstale desde el teléfono del agente: al escribirle tú, el agente deja de responderle.",
     ].filter(Boolean).join("\n"), name || phone);
   }
 }

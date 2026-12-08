@@ -1,7 +1,9 @@
 // deno-lint-ignore-file no-explicit-any
 // Mensajes 1:1 que llegan al número de la operación por Kapso (API oficial, coexistencia).
 // Cada persona que escribe queda en el CRM (contacto nuevo o nota en el existente) y sale un
-// aviso en el TMS. No contesta nada: las respuestas las da Fran desde el teléfono.
+// aviso en el TMS. Si el interruptor wa_kapso_agent está prendido, el agente de IA contesta,
+// pero SOLO a contactos nuevos (no estaban en el CRM) y por la API oficial (nunca por Whapi).
+// Lo que Fran escribe desde el teléfono llega como eco (origin business_app): el agente se calla.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const TENANT_ID = "7b4e906b-3d75-44ba-a8b0-64bc923a3c36";
@@ -32,6 +34,31 @@ function messageText(m: any): string {
   if (t) return String(t).slice(0, 2000);
   const labels: Record<string, string> = { image: "📷 Imagen", audio: "🎤 Audio", video: "🎥 Video", document: "📄 Documento", sticker: "Sticker", location: "📍 Ubicación", contacts: "👤 Contacto" };
   return labels[m?.type] ?? `[${m?.type ?? "mensaje"}]`;
+}
+
+/** Le pasa el mensaje al agente de IA (whatsapp-agent), que contesta en segundo plano */
+async function forwardToAgent(msg: Record<string, unknown>) {
+  const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/whatsapp-agent?key=${Deno.env.get("CRON_SECRET")}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: [msg] }),
+  });
+  if (!res.ok) console.error(`whatsapp-agent HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+
+/** Eco de lo que se escribió desde el teléfono: si el agente tenía ese chat, deja de contestar */
+async function handleEcho(supabase: any, ev: any) {
+  const m = ev?.message;
+  const k = m?.kapso ?? {};
+  if (!m?.id || k.direction !== "outbound" || k.origin !== "business_app") return "skipped";
+  const phone = String(ev?.conversation?.phone_number || m.to || "").replace(/\D/g, "");
+  if (phone.length < 10) return "skipped";
+  const { data: lead } = await supabase.from("whatsapp_leads").select("phone").eq("phone", phone).maybeSingle();
+  if (!lead) return "skipped";
+  await forwardToAgent({
+    id: m.id, channel: "kapso", phone_number_id: ev.phone_number_id ?? ev?.conversation?.phone_number_id,
+    from_me: true, source: "app", chat_id: `${phone}@s.whatsapp.net`, from: phone, type: "text",
+    text: { body: messageText(m) },
+  });
+  return "echo";
 }
 
 async function handleMessage(supabase: any, ev: any) {
@@ -86,6 +113,21 @@ async function handleMessage(supabase: any, ev: any) {
     tenant_id: TENANT_ID, contact_id: contactId, kind: "whatsapp", body: `💬 WhatsApp: ${text}`,
   });
 
+  // Agente de IA: solo contactos nuevos (creados ahora) o conversaciones que el agente ya empezó
+  const { data: tenant } = await supabase.from("tenants").select("wa_kapso_agent").eq("id", TENANT_ID).maybeSingle();
+  if (tenant?.wa_kapso_agent === true && m.type !== "reaction") {
+    const digitsPhone = phone.replace(/\D/g, "");
+    const { data: lead } = await supabase.from("whatsapp_leads").select("source").eq("phone", digitsPhone).maybeSingle();
+    if (isNew || lead?.source === "kapso") {
+      await forwardToAgent({
+        id: m.id, channel: "kapso", phone_number_id: ev.phone_number_id ?? conv.phone_number_id,
+        chat_id: `${digitsPhone}@s.whatsapp.net`, from: digitsPhone, from_name: name, type: m.type,
+        text: { body: k.content || m?.text?.body || "" },
+        image: m.image, video: m.video, document: m.document,
+      });
+    }
+  }
+
   const quiet = !isNew && lastActivity && Date.now() - new Date(lastActivity).getTime() < NOTIFY_GAP_MS;
   if (!quiet) {
     const who = isNew ? (name || `+${phone.replace(/\D/g, "")}`) : (existing?.name || name);
@@ -108,7 +150,7 @@ Deno.serve(async (req) => {
   if (!sig || !safeEqual(sig, await hmacHex(secret, raw))) return json({ error: "invalid signature" }, 401);
 
   const event = req.headers.get("x-webhook-event") || "";
-  if (event !== "whatsapp.message.received") return json({ ok: true, ignored: event });
+  if (event !== "whatsapp.message.received" && event !== "whatsapp.message.sent") return json({ ok: true, ignored: event });
 
   let body: any;
   try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { return json({ error: "bad json" }, 400); }
@@ -118,7 +160,7 @@ Deno.serve(async (req) => {
   const results: string[] = [];
   for (const ev of events) {
     try {
-      results.push(await handleMessage(supabase, ev));
+      results.push(event === "whatsapp.message.sent" ? await handleEcho(supabase, ev) : await handleMessage(supabase, ev));
     } catch (e) {
       console.error("kapso-inbound error:", e);
       results.push("error");

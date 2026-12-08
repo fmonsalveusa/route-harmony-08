@@ -416,6 +416,13 @@ export const AUTOMATIONS: AutomationDefinition[] = [
     templates: [],
   },
   {
+    id: 'ai_agent_kapso',
+    title: 'Agente de IA — número de la operación (980) 766-8815 (API oficial, Kapso)',
+    description: 'Responde SOLO a contactos nuevos que escriben por primera vez (no están en el CRM ni son drivers, investors o dispatchers). Les hace preguntas, descarta si no aplica (vehículo con el que no trabajamos) o les agenda la reunión. Sale por la API oficial de Meta (Kapso), nunca por Whapi. Nunca inicia conversaciones; tope de 25 respuestas por persona al día. Si le contestas tú desde el teléfono, el agente se calla con esa persona. Usa las mismas preguntas frecuentes de abajo.',
+    toggle: 'wa_kapso_agent',
+    templates: [],
+  },
+  {
     id: 'crm_reminders',
     title: 'Recordatorios del CRM',
     description: 'Cuando llega la fecha y hora de una próxima acción "Recordarme a mí" de un contacto del CRM. Se envía al grupo de administración (revisa cada 15 minutos).',
