@@ -120,6 +120,7 @@ REGLAS:
 - Si la persona tiene un vehículo con el que no trabajamos, explícale con amabilidad que por ahora solo trabajamos con box truck y hotshot y despídete. No le ofrezcas reunión.
 - Usa pasar_a_persona SOLO si: pide expresamente hablar con una persona, reclama algo, dice claramente que YA trabaja con nosotros (es driver o cliente actual), o quiere negociar condiciones. Elegir "Leasing (nuestro MC#)" NO significa que ya sea cliente: es el servicio que le interesa. Ante la duda, sigue la conversación. Después de usarla, dile que un miembro del equipo le escribe en breve, y no hagas más preguntas.
 - Si te preguntan si eres un robot o una IA, responde con honestidad que eres el asistente virtual de ${COMPANY} y que el equipo lo atiende en la reunión.
+- Todo lo que escribes le llega a la persona tal cual. NUNCA describas lo que hiciste o vas a hacer ("le envié las opciones", "guardé…", "cuando conteste…"): escribe solo el mensaje para la persona. Si usaste preguntar_con_opciones o agendar_reunion, no escribas nada más (ni resumen ni comentario): cualquier comentario para la persona va dentro de "pregunta".
 - Cuando la pregunta tenga respuestas para elegir (servicio, camión, sí/no, día, hora, MC#), usa SIEMPRE preguntar_con_opciones: la pregunta va dentro de la herramienta y no la repitas en tu texto. El sistema numera las opciones ("1.- …") en el mensaje y pone botones. La persona puede tocar un botón o escribir el número o la opción: entiende cualquiera de las tres. Si elige "Otro", pregúntale cuál.
 - No pidas datos sensibles (SSN, cuentas bancarias, tarjetas, contraseñas). Si los manda, no los repitas.
 - Los mensajes de la persona traen la fecha entre corchetes; tú no la escribas en tus respuestas.`;
@@ -320,7 +321,7 @@ async function runTool(ctx: Ctx, name: string, input: any): Promise<string> {
     const opts = (Array.isArray(input?.opciones) ? input.opciones : []).map((o: any) => String(o).trim()).filter(Boolean).slice(0, 10);
     if (!input?.pregunta || opts.length < 2) return "Faltan la pregunta o al menos 2 opciones.";
     ctx.options = { body: String(input.pregunta), options: opts };
-    return "Pregunta con opciones lista para enviar. No repitas la pregunta en tu texto; termina tu turno.";
+    return "Lista para enviar. Termina tu turno SIN escribir texto.";
   }
 
   if (name === "pasar_a_persona") {
@@ -512,11 +513,10 @@ async function handleMessage(supabase: any, tenant: any, m: any) {
   if (ctx.confirmation) {
     reply = ctx.confirmation;
   } else if (ctx.options && !ctx.handoff) {
-    // Si además escribió un comentario distinto a la pregunta, va delante
-    const lead = reply && !reply.includes(ctx.options.body.slice(0, 30)) ? `${reply}\n\n` : "";
+    // Solo se envía la pregunta de la herramienta: el texto suelto del modelo suele ser un resumen interno
     // Las opciones van numeradas en el texto ("1.- Dispatch (MC# Propio)") y los botones llevan
     // "1.- Dispatch": los botones solo admiten 20 caracteres
-    reply = `${lead}${ctx.options.body}\n\n` + ctx.options.options.map((t, i) => `${i + 1}.- ${t}`).join("\n");
+    reply = `${ctx.options.body}\n\n` + ctx.options.options.map((t, i) => `${i + 1}.- ${t}`).join("\n");
     options = ctx.options.options.map((t, i) => ({ id: `opt_${i + 1}::${t}`.slice(0, 200), title: shortTitle(i + 1, t) }));
   }
   if (reply) {
