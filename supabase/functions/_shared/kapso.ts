@@ -20,6 +20,37 @@ export function sendKapsoText(phoneNumberId: string, to: string, text: string) {
   return post(phoneNumberId, { to: to.replace(/\D/g, ""), type: "text", text: { body: text, preview_url: false } });
 }
 
+export type KapsoOption = { id: string; title: string; description?: string };
+
+/**
+ * Pregunta con opciones para tocar: hasta 3 → botones; hasta 10 → lista ("Ver opciones").
+ * Títulos: botones máx. 20 caracteres, filas de lista máx. 24 (WhatsApp corta o rechaza si no).
+ */
+export function sendKapsoOptions(phoneNumberId: string, to: string, body: string, options: KapsoOption[]) {
+  const opts = options.slice(0, 10);
+  const interactive = opts.length <= 3
+    ? {
+      type: "button",
+      body: { text: body.slice(0, 1024) },
+      action: { buttons: opts.map((o) => ({ type: "reply", reply: { id: o.id.slice(0, 256), title: o.title.slice(0, 20) } })) },
+    }
+    : {
+      type: "list",
+      body: { text: body.slice(0, 1024) },
+      action: {
+        button: "Ver opciones",
+        sections: [{
+          title: "Opciones",
+          rows: opts.map((o) => ({
+            id: o.id.slice(0, 200), title: o.title.slice(0, 24),
+            ...(o.description ? { description: o.description.slice(0, 72) } : {}),
+          })),
+        }],
+      },
+    };
+  return post(phoneNumberId, { to: to.replace(/\D/g, ""), type: "interactive", interactive });
+}
+
 /** Marca el mensaje como leído y muestra "escribiendo…" (dura hasta que llega la respuesta o ~25 s) */
 export async function kapsoTyping(phoneNumberId: string, messageId: string) {
   try {

@@ -8,7 +8,7 @@
 // Si alguien del equipo contesta desde el teléfono, el agente se calla con esa persona.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { sendWhapiAgentText, sendWhapiText, whapiAgentTyping } from "../_shared/whapi.ts";
-import { kapsoTyping, sendKapsoText } from "../_shared/kapso.ts";
+import { kapsoTyping, sendKapsoOptions, sendKapsoText, type KapsoOption } from "../_shared/kapso.ts";
 import { logMessage } from "../_shared/messaging.ts";
 
 const json = (body: unknown, status = 200) =>
@@ -79,22 +79,25 @@ async function availableSlots(supabase: any, days = 6) {
   }).filter((d) => d.horas.length > 0);
 }
 
-const SYSTEM_PROMPT = `Eres el asistente virtual de WhatsApp de Dispatch Up, empresa de dispatch de carga en Estados Unidos con oficina en Charlotte, NC.
+const COMPANY = "58 Logistics LLC";
+
+const SYSTEM_PROMPT = `Eres el asistente virtual de WhatsApp de ${COMPANY}, empresa de transporte de carga en Estados Unidos con oficina en Charlotte, NC.
 Atiendes a personas que escriben a este número, casi siempre por primera vez, interesadas en nuestros servicios.
 
 TU OBJETIVO: conocer a la persona y agendarle una reunión (llamada) con nuestro equipo.
 
-SERVICIOS: dispatch para quien tiene su propio MC#; leasing para manejar bajo el MC# de nuestra empresa; trámite de permisos (DOT, MC#, IFTA); curso de dispatcher; TMS y app de tracking; asesoría para empezar en el negocio.
+SERVICIOS (solo estos dos; no ofrezcas otros): 1) Dispatch para quien tiene su propio MC#. 2) Leasing para manejar bajo el MC# de ${COMPANY}.
 VEHÍCULOS CON LOS QUE TRABAJAMOS: box truck (24 o 26 pies) y hotshot (pickup con gooseneck o dually).
 VEHÍCULOS CON LOS QUE NO TRABAJAMOS: cargo van, sprinter, semi o tracto camión, dry van de 53 pies, flatbed y power only.
 
 ORDEN DE LA CONVERSACIÓN (una pregunta por mensaje, de forma natural, nunca como formulario):
-1. Salúdalo y pregúntale qué tipo de servicio requiere (dispatch con su propio MC#, leasing bajo nuestro MC#, permisos, curso, etc.). Si no sabe, explícale brevemente las opciones.
-2. Pregúntale qué tipo de camión tiene (o si piensa comprarlo). Si es un vehículo con el que no trabajamos, despídete con amabilidad (ver REGLAS) y no sigas.
-3. Pregúntale si desea agendar una reunión con un miembro de nuestro equipo para conversar sobre nuestro servicio y aclarar sus dudas. Si tiene preguntas, contéstale solo con la INFORMACIÓN DEL NEGOCIO y vuelve a ofrecerle la reunión.
-4. Si acepta, consulta horarios_disponibles y ofrécele 2 o 3 opciones concretas de día y hora (no la lista completa). Las horas son de la zona del Este (Charlotte); si la persona está en otra zona, acláralo.
-5. Cuando elija, pídele lo que falte para agendar, de a uno: nombre completo, ciudad y estado donde está, y si tiene MC# propio.
-6. Llama a agendar_reunion. Confírmale día y hora solo si la herramienta respondió que quedó agendada; si la hora ya no está libre, ofrécele otra. Después dile que un miembro del equipo lo llamará a este número a esa hora.
+1. Salúdalo (gracias por escribir a ${COMPANY}) y pregúntale qué tipo de servicio requiere, con preguntar_con_opciones: "Dispatch (MC# propio)" y "Leasing (nuestro MC#)".
+2. Pregúntale qué tipo de camión tiene, con preguntar_con_opciones: "Box Truck", "Hotshot", "Otro". Si tiene un vehículo con el que no trabajamos, despídete con amabilidad (ver REGLAS) y no sigas.
+3. Pregúntale si desea agendar una reunión con un miembro de nuestro equipo para conversar sobre nuestro servicio y aclarar sus dudas, con preguntar_con_opciones: "Sí, agendar" y "Tengo una pregunta". Si tiene preguntas, contéstale solo con la INFORMACIÓN DEL NEGOCIO y vuelve a ofrecerle la reunión.
+4. Si acepta, consulta horarios_disponibles y pregúntale PRIMERO EL DÍA con preguntar_con_opciones: una opción por cada día con horas libres (título corto tipo "Martes 12/08"). Aclara que las horas son de la zona del Este (Charlotte).
+5. Cuando elija el día, pregúntale LA HORA con preguntar_con_opciones: solo las horas libres de ese día (ej. "4:30 PM").
+6. Después pídele, de a uno y por texto: nombre completo, y ciudad y estado donde está. Si no lo dijo, pregúntale si tiene MC# propio (con opciones "Sí", "No", "En trámite").
+7. Llama a agendar_reunion. Si la hora ya no está libre, ofrécele otra. Si quedó agendada, el sistema le envía solo la confirmación con los datos: tú no escribas nada más en ese turno.
 Si no quiere reunión, agradécele, dile que puede escribir cuando quiera y no insistas más de una vez.
 Cada vez que conozcas un dato nuevo (nombre, vehículo, ciudad, estado, MC#, servicio), guárdalo con guardar_datos.
 
@@ -105,7 +108,8 @@ REGLAS:
 - NUNCA inventes precios, porcentajes, tiempos de trámite, condiciones ni promesas. Solo puedes dar datos que estén en la INFORMACIÓN DEL NEGOCIO de abajo. Si preguntan algo que no está ahí, di que eso se lo explica el equipo en la reunión y ofrécele agendarla.
 - Si la persona tiene un vehículo con el que no trabajamos, explícale con amabilidad que por ahora solo trabajamos con box truck y hotshot y despídete. No le ofrezcas reunión.
 - Usa pasar_a_persona si: lo pide expresamente, reclama algo, ya es cliente o driver nuestro, quiere negociar, o el tema se sale de lo anterior. Después de usarla, dile que un miembro del equipo le escribe en breve.
-- Si te preguntan si eres un robot o una IA, responde con honestidad que eres el asistente virtual de Dispatch Up y que el equipo lo atiende en la reunión.
+- Si te preguntan si eres un robot o una IA, responde con honestidad que eres el asistente virtual de ${COMPANY} y que el equipo lo atiende en la reunión.
+- Cuando la pregunta tenga respuestas para elegir (servicio, camión, sí/no, día, hora, MC#), usa SIEMPRE preguntar_con_opciones: la pregunta va dentro de la herramienta y no la repitas en tu texto. Títulos cortos (máx. 20 caracteres). Las respuestas de la persona llegan con el título que tocó.
 - No pidas datos sensibles (SSN, cuentas bancarias, tarjetas, contraseñas). Si los manda, no los repitas.
 - Los mensajes de la persona traen la fecha entre corchetes; tú no la escribas en tus respuestas.`;
 
@@ -147,6 +151,18 @@ const TOOLS = [
         comentarios: { type: "string", description: "Resumen breve de lo que contó la persona" },
       },
       required: ["nombre", "ciudad", "estado", "tipo_camion", "fecha", "hora"],
+    },
+  },
+  {
+    name: "preguntar_con_opciones",
+    description: "Envía la pregunta con botones (hasta 3 opciones) o una lista (hasta 10) para que la persona toque una. Úsala para servicio, tipo de camión, sí/no, día y hora de la reunión. Después de usarla no escribas la misma pregunta en tu texto.",
+    input_schema: {
+      type: "object",
+      properties: {
+        pregunta: { type: "string", description: "El mensaje con la pregunta (puede incluir un saludo o comentario breve antes)" },
+        opciones: { type: "array", items: { type: "string" }, description: "Títulos de las opciones, máx. 20 caracteres cada uno, máx. 10" },
+      },
+      required: ["pregunta", "opciones"],
     },
   },
   {
@@ -221,6 +237,8 @@ interface Ctx {
   profile: Record<string, string>;
   handoff?: string;
   booked?: string;
+  options?: { body: string; options: string[] };   // pregunta con botones/lista para enviar
+  confirmation?: string;     // confirmación de la reunión, con el formato fijo
   dryRun?: boolean;          // prueba: no agenda de verdad
   trace?: string[];
 }
@@ -273,7 +291,25 @@ async function runTool(ctx: Ctx, name: string, input: any): Promise<string> {
     if (!res.ok || out?.error) return `No se pudo agendar (${out?.error ?? res.status}). Usa pasar_a_persona.`;
     ctx.booked = `${day.dia} ${input.hora}`;
     ctx.changes.meeting_booked_at = new Date().toISOString();
-    return `Reunión agendada: ${day.dia} a las ${input.hora} (hora del Este).`;
+    ctx.confirmation = [
+      "REUNIÓN AGENDADA:",
+      `Día: ${day.dia}`,
+      `Hora: ${input.hora} (hora del Este)`,
+      `Nombre: ${String(input.nombre ?? ctx.name).trim()}`,
+      `Teléfono: ${digits(ctx.phone)}`,
+      `Tipo de camión: ${input.tipo_camion}`,
+      `Ciudad: ${String(input.ciudad ?? "").trim()}, ${String(input.estado ?? "").toUpperCase().slice(0, 2)}`,
+      "",
+      "Un miembro de nuestro equipo lo llamará a este número a esa hora. ¡Gracias!",
+    ].join("\n");
+    return `Reunión agendada: ${day.dia} a las ${input.hora} (hora del Este). El sistema ya le envía la confirmación; no escribas nada más.`;
+  }
+
+  if (name === "preguntar_con_opciones") {
+    const opts = (Array.isArray(input?.opciones) ? input.opciones : []).map((o: any) => String(o).trim()).filter(Boolean).slice(0, 10);
+    if (!input?.pregunta || opts.length < 2) return "Faltan la pregunta o al menos 2 opciones.";
+    ctx.options = { body: String(input.pregunta), options: opts };
+    return "Pregunta con opciones lista para enviar. No repitas la pregunta en tu texto; termina tu turno.";
   }
 
   if (name === "pasar_a_persona") {
@@ -461,12 +497,24 @@ async function handleMessage(supabase: any, tenant: any, m: any) {
   if (!sameTime(latest?.last_message_at, now) || latest?.handoff) return;
 
   const viaKapso = m?.channel === "kapso" && !!m?.phone_number_id;
+  let options: KapsoOption[] | null = null;
+  if (ctx.confirmation) {
+    reply = ctx.confirmation;
+  } else if (ctx.options) {
+    // Si además escribió un comentario distinto a la pregunta, va delante
+    const lead = reply && !reply.includes(ctx.options.body.slice(0, 30)) ? `${reply}\n\n` : "";
+    reply = `${lead}${ctx.options.body}`;
+    options = ctx.options.options.map((t, i) => ({ id: `opt_${i + 1}`, title: t }));
+    // Por Whapi (sin botones) van numeradas en el texto
+    if (!viaKapso) reply += "\n\n" + ctx.options.options.map((t, i) => `${i + 1}. ${t}`).join("\n");
+  }
   if (reply) {
     if (viaKapso) await kapsoTyping(m.phone_number_id, String(m.id));
     else await whapiAgentTyping(chatId, Math.min(8, 2 + reply.length / 60));
     await sleep(Math.min(8000, 1500 + reply.length * 25));
     try {
-      if (viaKapso) await sendKapsoText(m.phone_number_id, phone, reply);
+      if (viaKapso && options) await sendKapsoOptions(m.phone_number_id, phone, reply, options);
+      else if (viaKapso) await sendKapsoText(m.phone_number_id, phone, reply);
       else await sendWhapiAgentText(chatId, reply);
       await logMessage(supabase, {
         tenantId: tenant.id, templateKey: "agent_reply", recipientType: "lead",
@@ -500,7 +548,11 @@ async function handleMessage(supabase: any, tenant: any, m: any) {
     profile,
     summary: summary || lead.summary,
     history: reply
-      ? [...((latest?.history as any[]) ?? []), { role: "assistant", content: reply, at: new Date().toISOString() }].slice(-HISTORY_LIMIT)
+      ? [...((latest?.history as any[]) ?? []), {
+        role: "assistant",
+        content: options ? `${reply}\n[Opciones enviadas como botones: ${options.map((o) => o.title).join(" | ")}]` : reply,
+        at: new Date().toISOString(),
+      }].slice(-HISTORY_LIMIT)
       : latest?.history,
     replies_today: repliesToday + (reply ? 1 : 0),
     last_reply_date: today,

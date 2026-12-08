@@ -30,7 +30,8 @@ function safeEqual(a: string, b: string) {
 /** Texto legible del mensaje (texto, o tipo de archivo si no trae texto) */
 function messageText(m: any): string {
   const k = m?.kapso ?? {};
-  const t = k.content || m?.text?.body || m?.image?.caption || m?.video?.caption || m?.document?.caption || k.transcript?.text || "";
+  const picked = m?.interactive?.button_reply?.title || m?.interactive?.list_reply?.title || m?.button?.text;
+  const t = k.content || m?.text?.body || picked || m?.image?.caption || m?.video?.caption || m?.document?.caption || k.transcript?.text || "";
   if (t) return String(t).slice(0, 2000);
   const labels: Record<string, string> = { image: "📷 Imagen", audio: "🎤 Audio", video: "🎥 Video", document: "📄 Documento", sticker: "Sticker", location: "📍 Ubicación", contacts: "👤 Contacto" };
   return labels[m?.type] ?? `[${m?.type ?? "mensaje"}]`;
@@ -122,7 +123,7 @@ async function handleMessage(supabase: any, ev: any) {
       await forwardToAgent({
         id: m.id, channel: "kapso", phone_number_id: ev.phone_number_id ?? conv.phone_number_id,
         chat_id: `${digitsPhone}@s.whatsapp.net`, from: digitsPhone, from_name: name, type: m.type,
-        text: { body: k.content || m?.text?.body || "" },
+        text: { body: messageText(m) },
         image: m.image, video: m.video, document: m.document,
       });
     }
