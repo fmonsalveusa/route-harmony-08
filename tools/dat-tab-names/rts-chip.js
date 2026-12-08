@@ -126,8 +126,9 @@
 
   function scan() {
     // Lista de cargas
-    for (const a of document.querySelectorAll('a[data-test="load-company-cell"]')) {
-      const name = (a.textContent || "").trim();
+    // Ventana ancha: enlace con el nombre. Ventana angosta (DAT cambia la fila): .cell-company-small .company
+    for (const a of document.querySelectorAll('a[data-test="load-company-cell"], dat-result-row .cell-company-small .company-prefer-or-blocked > .company')) {
+      const name = ownText(a).trim();
       if (!name) continue;
       const row = a.closest("dat-result-row");
       const pid = row?.querySelector("[posting-id]")?.getAttribute("posting-id");
