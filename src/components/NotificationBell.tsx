@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Bell, BellRing, BellOff, CheckCheck, MapPin, Camera, Truck, Package, UserPlus, Wrench, Mail, MailWarning, FileSignature } from 'lucide-react';
+import { Bell, BellRing, BellOff, CheckCheck, MapPin, Camera, Truck, Package, UserPlus, Wrench, Mail, MailWarning, FileSignature, MessageCircle } from 'lucide-react';
 import { useNotifications } from '@/hooks/useNotifications';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ const typeIcons: Record<string, typeof Bell> = {
   broker_email_failed: MailWarning,
   broker_email_thread: MailWarning,
   document_signed: FileSignature,
+  whatsapp_message: MessageCircle,
 };
 
 const typeColors: Record<string, string> = {
@@ -30,6 +31,7 @@ const typeColors: Record<string, string> = {
   broker_email_failed: 'text-red-500',
   broker_email_thread: 'text-amber-500',
   document_signed: 'text-[#266aad]',
+  whatsapp_message: 'text-[#188038]',
 };
 
 /** 'default' = nunca se aceptaron, 'denied' = bloqueadas en el navegador */
@@ -66,7 +68,9 @@ export const NotificationBell = () => {
 
   const handleNotificationClick = (n: any) => {
     markAsRead(n.id);
-    if (n.load_id) {
+    if (n.type === 'whatsapp_message') {
+      navigate('/crm');
+    } else if (n.load_id) {
       navigate(`/loads`);
     }
     setOpen(false);

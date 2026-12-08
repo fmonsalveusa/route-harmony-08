@@ -660,7 +660,7 @@ function NoteItem({ n, userName, onChanged }: { n: CrmNote; userName?: string; o
 }
 
 const NOTE_KINDS: Record<string, string> = {
-  note: 'Nota', meeting: 'Reunión', call: 'Llamada', stage: 'Etapa', system: 'Sistema',
+  note: 'Nota', meeting: 'Reunión', call: 'Llamada', stage: 'Etapa', system: 'Sistema', whatsapp: 'WhatsApp',
 };
 
 const fmt = (iso: string) =>

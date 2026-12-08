@@ -89,3 +89,6 @@ verify_jwt = false
 
 [functions.dat-driver-info]
   verify_jwt = false
+
+[functions.kapso-inbound]
+verify_jwt = false

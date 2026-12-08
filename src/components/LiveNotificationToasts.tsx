@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X, MapPin, Camera, Truck, Bell, UserPlus, Wrench, Package, Mail, MailWarning, FileSignature } from 'lucide-react';
+import { X, MapPin, Camera, Truck, Bell, UserPlus, Wrench, Package, Mail, MailWarning, FileSignature, MessageCircle } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
 interface LiveToast {
@@ -28,6 +28,7 @@ const typeIcons: Record<string, typeof Bell> = {
   broker_email_failed: MailWarning,
   broker_email_thread: MailWarning,
   document_signed: FileSignature,
+  whatsapp_message: MessageCircle,
 };
 
 const typeColors: Record<string, string> = {
@@ -42,6 +43,7 @@ const typeColors: Record<string, string> = {
   broker_email_failed: 'text-red-500',
   broker_email_thread: 'text-amber-500',
   document_signed: 'text-[#266aad]',
+  whatsapp_message: 'text-[#188038]',
 };
 
 // Request browser notification permission on mount
@@ -169,6 +171,8 @@ export function LiveNotificationToasts() {
     navigate('/drivers');
   } else if (toast.type === 'maintenance') {
     navigate('/maintenance');
+  } else if (toast.type === 'whatsapp_message') {
+    navigate('/crm');
   } else if (toast.load_id) {
     // Navegar a loads con el load_id para abrir el detalle automáticamente
     navigate(`/loads?openLoad=${toast.load_id}`);
