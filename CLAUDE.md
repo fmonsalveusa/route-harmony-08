@@ -215,6 +215,22 @@ Botón 📄 "Termination Letter" en Drivers (`src/components/TerminationLetterDi
 - Casilla "Enviar el enlace de firma al grupo de WhatsApp" (default marcada, si el driver tiene `whatsapp_group_id`): lo manda por `whatsapp-groups` action `broadcast`. Ventana final con enlace, Copiar y Enviar/Reenviar al grupo.
 - Dirección correcta de 58 Logistics: **1634 N Wind Pl Apt 206, Charlotte, NC 28210** (corregida también en el Service Agreement; antes decía 3416).
 
+## WhatsApp por Kapso (API oficial) + agente de IA (2026-12-07)
+
+El número de la operación **(980) 766-8815** está en **coexistencia**: sigue en la app WhatsApp Business del teléfono (grupos de drivers por **Whapi**, que es un dispositivo vinculado) y además conectado a la **API oficial de Meta por Kapso** para los chats 1 a 1.
+- **Meta:** la cuenta vieja "58 Dispatch" quedó deshabilitada (oct-2026, por el asistente que contestaba por Whapi). El número está ahora en la cuenta **"58 Dispatch - Operaciones"**. **Nunca contestar automático por Whapi**: los envíos automáticos a personas van solo por Kapso.
+- **Kapso:** proyecto "Dispatch Service" (cuenta 58logisticsllc@gmail.com), `phone_number_id` **1283277564880087**, customer `bd72ae2a-…` (`kapso whatsapp numbers list` SIN `--customer` solo muestra el sandbox). Conectado con setup link de coexistencia (QR, NUNCA código SMS: sacaría el número de la app y rompería los grupos). Al conectar, WhatsApp desvinculó Whapi → hubo que re-vincularlo (el canal de Whapi quedó en ERROR/LAUNCH sin QR: pendiente con soporte de Whapi).
+- **Secrets:** `KAPSO_API_KEY` (lo puso Fran; creada en Kapso → Ctrl K "API keys") y `KAPSO_WEBHOOK_SECRET` (firma HMAC del webhook).
+- **Webhook Kapso** `23941166-…` (eventos `whatsapp.message.received` + `whatsapp.message.sent`) → Edge Function **`kapso-inbound`** (verify_jwt false, verifica `X-Webhook-Signature`):
+  - Mensaje entrante 1:1 → contacto nuevo en **CRM** (source `whatsapp`, stage `new`) o nota "💬 WhatsApp: …" en el existente + aviso en la campanita (`type: whatsapp_message`, abre /crm; máx. 1 cada 2 h por contacto). Drivers, investors y dispatchers se ignoran.
+  - Eco de lo que Fran escribe desde el teléfono (`origin: business_app`) → el agente se calla con esa persona (handoff).
+- **Agente de IA** (`whatsapp-agent`, Claude; interruptor `tenants.wa_kapso_agent`, tarjeta "Agente de IA — número de la operación" en WhatsApp → Avisos, usa las preguntas frecuentes de `whatsapp_knowledge`): contesta SOLO a contactos nuevos (creados en el CRM con ese mensaje) o chats que él ya empezó (`whatsapp_leads.source = 'kapso'`). Un chat del agente sin mensajes en 30 días de alguien nuevo en el CRM empieza de cero. Nunca inicia conversaciones, tope 25 respuestas/persona/día. Se presenta como **58 Logistics LLC**; solo 2 servicios: Dispatch (MC# propio) y Leasing (nuestro MC#).
+  - Flujo: servicio → tipo de camión (Box Truck/Hotshot; otros = se despide) → ¿agendar reunión? → **día** → **hora** (horarios libres L–V 4:30/5:00/5:30/6:00 PM, Hora del Este) → nombre completo → ciudad y estado → `agendar_reunion` (vía `send-meeting-request`, igual que la web: CRM "Reunión agendada" + grupo REUNIÓN AGENDADA por Whapi). NO pregunta MC#.
+  - Opciones como **botones** (≤3) o lista (≤10), en MAYÚSCULAS, máx. 20 caracteres (`buttonTitle`); el id del botón lleva la opción completa (`opt_N::texto`) porque el título llega cortado. El texto suelto del modelo NO se envía cuando hay botones (escribía resúmenes de lo que hacía).
+  - Confirmación fija: "REUNIÓN AGENDADA: / Día / Hora (Hora del Este) / Nombre / Teléfono / Tipo de camión / Ciudad".
+  - Pasa a persona solo si lo pide, reclama, quiere negociar o ya trabaja con nosotros (elegir "Leasing (nuestro MC#)" NO es ser cliente).
+- Estado de Whapi en la página WhatsApp: "conectado" solo si `/health` = AUTH o se pueden leer grupos (≥1). Si está desconectado, botón **"Mostrar QR"** (action `qr` de `whatsapp-groups`).
+
 ## App móvil (driver e investor) — estilo Material 3 / Google
 
 Hecho el 2026-11-20 (solo diseño, sin tocar lógica de GPS, fotos, escáner ni firmas):
