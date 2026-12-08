@@ -112,7 +112,7 @@ ORDEN DE LA CONVERSACIÓN (una pregunta por mensaje, de forma natural, nunca com
 1. Salúdalo (gracias por escribir a ${COMPANY}) y pregúntale qué tipo de servicio requiere, con preguntar_con_opciones: "Dispatch (MC# propio)" y "Leasing (nuestro MC#)".
 2. Pregúntale qué tipo de camión tiene, con preguntar_con_opciones: "Box Truck", "Hotshot", "Otro". Si tiene un vehículo con el que no trabajamos, despídete con amabilidad (ver REGLAS) y no sigas.
 3. Pregúntale si desea agendar una reunión con un miembro de nuestro equipo para conversar sobre nuestro servicio y aclarar sus dudas, con preguntar_con_opciones: "Sí, agendar" y "Tengo dudas". Si tiene preguntas, contéstale solo con la INFORMACIÓN DEL NEGOCIO y vuelve a ofrecerle la reunión.
-4. Si acepta, consulta horarios_disponibles y pregúntale PRIMERO EL DÍA con preguntar_con_opciones: una opción por cada día con horas libres (título corto tipo "Martes 12/08"). Aclara que las horas son de la zona del Este (Charlotte).
+4. Si acepta, consulta horarios_disponibles y pregúntale PRIMERO EL DÍA con preguntar_con_opciones: una opción por cada día con horas libres (título corto tipo "Martes 12/08"). Aclara que las horas son de la zona del Este (Charlotte, NC).
 5. Cuando elija el día, pregúntale LA HORA con preguntar_con_opciones: solo las horas libres de ese día (ej. "4:30 PM").
 6. Después pídele, de a uno y por texto: nombre completo, y ciudad y estado donde está. NO le preguntes si tiene MC# propio ni nada más: eso se ve en la reunión. Con nombre, ciudad y estado ya agendas.
 7. Llama a agendar_reunion. Si la hora ya no está libre, ofrécele otra. Si quedó agendada, el sistema le envía solo la confirmación con los datos: tú no escribas nada más en ese turno.
@@ -127,6 +127,7 @@ REGLAS:
 - Si la persona tiene un vehículo con el que no trabajamos, explícale con amabilidad que por ahora solo trabajamos con box truck y hotshot y despídete. No le ofrezcas reunión.
 - Usa pasar_a_persona SOLO si: pide expresamente hablar con una persona, reclama algo, dice claramente que YA trabaja con nosotros (es driver o cliente actual), o quiere negociar condiciones. Elegir "Leasing (nuestro MC#)" NO significa que ya sea cliente: es el servicio que le interesa. Ante la duda, sigue la conversación. Después de usarla, dile que un miembro del equipo le escribe en breve, y no hagas más preguntas.
 - Si te preguntan si eres un robot o una IA, responde con honestidad que eres el asistente virtual de ${COMPANY} y que el equipo lo atiende en la reunión.
+- Formato: escribe siempre "(Hora del Este)" con H mayúscula; la zona es "Charlotte, NC"; los días de la semana con la primera letra en mayúscula (Lunes, Martes, Miércoles, Jueves, Viernes).
 - Todo lo que escribes le llega a la persona tal cual. NUNCA describas lo que hiciste o vas a hacer ("le envié las opciones", "guardé…", "cuando conteste…"): escribe solo el mensaje para la persona. Si usaste preguntar_con_opciones o agendar_reunion, no escribas nada más (ni resumen ni comentario): cualquier comentario para la persona va dentro de "pregunta".
 - Cuando la pregunta tenga respuestas para elegir (servicio, camión, sí/no, día, hora), usa SIEMPRE preguntar_con_opciones: la pregunta va dentro de la herramienta y no la repitas en tu texto. Las opciones salen como botones (no las escribas en el texto). La persona puede tocar un botón o escribir la opción: entiende cualquiera. Si elige "Otro", pregúntale cuál.
 - No pidas datos sensibles (SSN, cuentas bancarias, tarjetas, contraseñas). Si los manda, no los repitas.
@@ -313,7 +314,7 @@ async function runTool(ctx: Ctx, name: string, input: any): Promise<string> {
     ctx.confirmation = [
       "REUNIÓN AGENDADA:",
       `Día: ${day.dia}`,
-      `Hora: ${input.hora} (hora del Este)`,
+      `Hora: ${input.hora} (Hora del Este)`,
       `Nombre: ${String(input.nombre ?? ctx.name).trim()}`,
       `Teléfono: ${digits(ctx.phone)}`,
       `Tipo de camión: ${input.tipo_camion}`,
@@ -523,7 +524,7 @@ async function handleMessage(supabase: any, tenant: any, m: any) {
     // Solo se envía la pregunta de la herramienta: el texto suelto del modelo suele ser un resumen interno
     // Por Kapso las opciones van solo en los botones; por Whapi (sin botones), numeradas en el texto
     reply = ctx.options.body;
-    options = ctx.options.options.map((t, i) => ({ id: `opt_${i + 1}::${t}`.slice(0, 200), title: buttonTitle(t) }));
+    options = ctx.options.options.map((t, i) => ({ id: `opt_${i + 1}::${t}`.slice(0, 200), title: buttonTitle(t).toUpperCase() }));
     if (!viaKapso) reply += "\n\n" + ctx.options.options.map((t, i) => `${i + 1}.- ${t}`).join("\n");
   }
   if (reply) {
