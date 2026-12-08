@@ -1428,6 +1428,24 @@ export default function CRM() {
       return new Set(((data as any[]) ?? []).map(r => (typeof r === 'string' ? r : r.crm_working_contact_ids)));
     },
   });
+  // Teléfonos (últimos 10 dígitos) de drivers Inactive sin otro driver activo con el mismo número:
+  // esos contactos no salen en "Cliente activo" (si el driver se reactiva, vuelven a aparecer)
+  const { data: inactiveKeys = new Set<string>() } = useQuery({
+    queryKey: ['crm_inactive_driver_keys'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('drivers').select('phone, status');
+      if (error) throw error;
+      const key = (p: string | null) => (p ?? '').replace(/\D/g, '').slice(-10);
+      const active = new Set<string>(), inactive = new Set<string>();
+      for (const d of (data as any[]) ?? []) {
+        const k = key(d.phone);
+        if (k.length !== 10) continue;
+        (d.status === 'inactive' ? inactive : active).add(k);
+      }
+      for (const k of active) inactive.delete(k);
+      return inactive;
+    },
+  });
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -1447,7 +1465,11 @@ export default function CRM() {
 
   const byStage = useMemo(() => {
     const map = Object.fromEntries(STAGES.map(s => [s.id, [] as CrmContact[]])) as Record<Stage, CrmContact[]>;
-    for (const c of filtered) { if (c.stage === 'not_qualified') continue; (map[c.stage] ?? map.new).push(c); }
+    for (const c of filtered) {
+      if (c.stage === 'not_qualified') continue;
+      if (c.stage === 'active_client' && c.phone_key && inactiveKeys.has(c.phone_key)) continue;
+      (map[c.stage] ?? map.new).push(c);
+    }
     // Primero los vencidos, luego por próxima acción, luego los más recientes
     for (const list of Object.values(map)) {
       list.sort((a, b) => {
@@ -1459,7 +1481,7 @@ export default function CRM() {
       });
     }
     return map;
-  }, [filtered]);
+  }, [filtered, inactiveKeys]);
 
   const moveTo = async (id: string, stage: Stage) => {
     const c = contacts.find(x => x.id === id);
