@@ -75,15 +75,14 @@ Deno.serve(async (req) => {
         }
       }
 
-      // Whapi a veces responde LAUNCH/INIT en /health (el canal se está "despertando") aunque la sesión
-      // siga autorizada: si hay perfil o un envío exitoso en las últimas 2 h, se considera conectado
-      const recentSend = !!lastSentAt && Date.now() - new Date(lastSentAt).getTime() < 2 * 3600_000;
-      let authorized = text.toUpperCase() === "AUTH" || (["LAUNCH", "INIT"].includes(text.toUpperCase()) && (!!phone || recentSend));
+      // Solo AUTH cuenta como conectado; si Whapi dice otra cosa, se confirma leyendo grupos (debe haber al menos uno)
+      let authorized = text.toUpperCase() === "AUTH";
       if (!authorized) {
         // Prueba real sin enviar nada: si Whapi deja leer los grupos, la sesión está autorizada
         try {
           const g = await fetch(`${WHAPI}/groups?count=1`, { headers: auth });
-          if (g.ok) authorized = true;
+          const gj: any = g.ok ? await g.json().catch(() => ({})) : null;
+          if (g.ok && ((gj?.groups?.length ?? 0) > 0 || (gj?.total ?? 0) > 0)) authorized = true;
           else console.log(`status check: health=${text} groups=HTTP ${g.status} ${(await g.text()).slice(0, 200)}`);
         } catch (e) { console.log("status check groups error", e); }
       }
