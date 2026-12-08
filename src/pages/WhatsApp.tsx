@@ -121,6 +121,8 @@ export default function WhatsAppPage() {
   const [groups, setGroups] = useState<WhatsAppGroup[] | null>(null);
   const [loadingGroups, setLoadingGroups] = useState(false);
   const [connection, setConnection] = useState<Connection | null>(null);
+  // QR para vincular el número desde el TMS (la página de Whapi a veces se queda pegada)
+  const [qr, setQr] = useState<{ img: string | null; error?: string; loading: boolean } | null>(null);
   const [checking, setChecking] = useState(false);
 
   const [memberIds, setMemberIds] = useState<Set<string> | null>(null);
@@ -134,6 +136,18 @@ export default function WhatsAppPage() {
       toast.error(`No se pudieron cargar los grupos: ${e.message}`);
     } finally {
       setLoadingGroups(false);
+    }
+  }, []);
+
+  const loadQr = useCallback(async () => {
+    setQr(prev => ({ img: prev?.img ?? null, loading: true }));
+    try {
+      const { data, error } = await supabase.functions.invoke('whatsapp-groups', { body: { action: 'qr' } });
+      if (error) throw new Error(error.message);
+      if (data?.authorized) { setQr(null); return; }
+      setQr({ img: data?.qr ?? null, error: data?.error || (!data?.qr ? `Whapi todavía no tiene el QR (${data?.status ?? 'sin estado'}). Dale "Actualizar QR" en unos segundos.` : undefined), loading: false });
+    } catch (e: any) {
+      setQr({ img: null, error: e.message, loading: false });
     }
   }, []);
 
@@ -262,8 +276,20 @@ export default function WhatsAppPage() {
             <>
               <p className="text-sm font-semibold text-[#b3261e]">Número desconectado — no se están enviando avisos</p>
               <p className="text-xs text-muted-foreground">
-                Estado: {connection.status}. Entra a whapi.cloud y vuelve a escanear el QR con el teléfono del número dedicado.
+                Estado: {connection.status}. Escanea el QR con el teléfono del número dedicado: WhatsApp Business → ⋮ → Dispositivos vinculados → Vincular un dispositivo.
               </p>
+              <div className="mt-2 flex flex-wrap items-start gap-3">
+                <Button size="sm" variant="outline" className="rounded-full gap-2" onClick={loadQr} disabled={qr?.loading}>
+                  {qr?.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} {qr ? 'Actualizar QR' : 'Mostrar QR'}
+                </Button>
+                {qr?.img && (
+                  <div className="space-y-1">
+                    <img src={qr.img} alt="QR de Whapi" className="h-56 w-56 rounded-lg border bg-white p-2" />
+                    <p className="text-[11px] text-muted-foreground">El QR vence en ~1 minuto: si no funciona, dale "Actualizar QR". Después, "Verificar".</p>
+                  </div>
+                )}
+                {qr?.error && <p className="text-xs text-[#b3261e] max-w-md">{qr.error}</p>}
+              </div>
             </>
           )}
         </div>

@@ -28,6 +28,17 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const { action, group_id } = body;
 
+    // QR para vincular el número (cuando la página de Whapi se queda pegada en "Setting up your channel")
+    if (action === "qr") {
+      await fetch(`${WHAPI}/health?wakeup=true`, { headers: auth }).catch(() => null);
+      const res = await fetch(`${WHAPI}/users/login?wakeup=true`, { headers: auth });
+      const data: any = await res.json().catch(() => ({}));
+      if (res.status === 409) return json({ authorized: true });
+      if (!res.ok) return json({ error: String(data?.error?.message || data?.message || `Whapi HTTP ${res.status}`).slice(0, 300) });
+      const b64 = data?.base64 ? (String(data.base64).startsWith("data:") ? data.base64 : `data:image/png;base64,${data.base64}`) : null;
+      return json({ qr: b64, status: data?.status ?? null, expire: data?.expire ?? null });
+    }
+
     // Estado de la conexión del número en Whapi
     if (action === "status") {
       const res = await fetch(`${WHAPI}/health`, { headers: auth });
