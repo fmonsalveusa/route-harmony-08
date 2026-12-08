@@ -45,6 +45,7 @@ Deno.serve(async (req) => {
       // El número puede figurar conectado aunque Whapi rechace los envíos (límite, pago, token).
       // Si el último error de cuenta es más reciente que el último envío exitoso, está bloqueado.
       let blocked: { error: string; at: string } | null = null;
+      let lastSentAt: string | null = null;
       const { data: profile } = await supabase.from("profiles").select("tenant_id").eq("id", user.id).maybeSingle();
       if (profile?.tenant_id) {
         const since = new Date(Date.now() - 48 * 3600_000).toISOString();
@@ -56,13 +57,18 @@ Deno.serve(async (req) => {
             .eq("tenant_id", profile.tenant_id).eq("status", "sent")
             .order("created_at", { ascending: false }).limit(1).maybeSingle(),
         ]);
+        lastSentAt = (lastSent as any)?.created_at ?? null;
         const accountFailure = ((lastFailed as any[]) || []).find((f) => isAccountError(f.error || ""));
         if (accountFailure && (!lastSent || accountFailure.created_at > lastSent.created_at)) {
           blocked = { error: accountFailure.error, at: accountFailure.created_at };
         }
       }
 
-      return json({ connected: text.toUpperCase() === "AUTH" && !blocked, status: text, phone, blocked });
+      // Whapi a veces responde LAUNCH/INIT en /health (el canal se está "despertando") aunque la sesión
+      // siga autorizada: si hay perfil o un envío exitoso en las últimas 2 h, se considera conectado
+      const recentSend = !!lastSentAt && Date.now() - new Date(lastSentAt).getTime() < 2 * 3600_000;
+      const authorized = text.toUpperCase() === "AUTH" || (["LAUNCH", "INIT"].includes(text.toUpperCase()) && (!!phone || recentSend));
+      return json({ connected: authorized && !blocked, status: authorized ? "AUTH" : text, phone, blocked });
     }
 
     // Mensaje de prueba a un grupo
