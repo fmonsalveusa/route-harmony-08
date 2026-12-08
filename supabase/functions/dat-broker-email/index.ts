@@ -27,8 +27,10 @@ const json = (body: unknown, status = 200) =>
 
 // Topes por cuenta para no caer en el filtro antispam / límite diario de Gmail (cuenta @gmail.com
 // personal: ~500 en 24 h en total, pero envíos en ráfaga a muchos destinatarios se bloquean mucho antes).
-const HOUR_MAX = 20;
-const DAY_MAX = 150;
+const HOUR_MAX = 40;
+const DAY_MAX = 250;
+// Mínimo entre envíos de una misma cuenta: el bloqueo de Gmail vino de una ráfaga, no del total
+const GAP_MS = 20_000;
 // Si Gmail rechazó por límite/spam, esa cuenta descansa estas horas
 const PAUSE_HOURS = 6;
 const LIMIT_ERR = /limit|5\.4\.5|4\.7\.0|5\.7\.0|suspicious|spam|too many/i;
@@ -110,6 +112,12 @@ Deno.serve(async (req) => {
       }
       account = alt.a;
     }
+    // Espaciado: si la cuenta envió hace menos de 20 s, se espera (+ algo al azar por si llegan varios juntos)
+    const lastAt = ((recent as any[]) || []).filter((r) => r.from_email === account.user && r.status === "sent")
+      .reduce((m, r) => Math.max(m, Date.parse(r.created_at)), 0);
+    const waitMs = Math.max(0, lastAt + GAP_MS - Date.now()) ;
+    const jitter = waitMs > 0 ? Math.floor(Math.random() * 8000) : 0;
+    if (waitMs > 0) await new Promise((ok) => setTimeout(ok, Math.min(waitMs + jitter, 30_000)));
     const fromName = String(body.fromName || "").trim().slice(0, 80) || KNOWN_NAMES[account.user] || "";
 
     const row = {
