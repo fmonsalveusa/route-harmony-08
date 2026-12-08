@@ -8,6 +8,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const TENANT_ID = "7b4e906b-3d75-44ba-a8b0-64bc923a3c36";
 const NOTIFY_GAP_MS = 2 * 3600_000; // un aviso por contacto cada 2 h si sigue escribiendo
+const STALE_LEAD_MS = 30 * 86400_000; // chat del agente sin mensajes en 30 días = se empieza de cero
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -123,7 +124,16 @@ async function handleMessage(supabase: any, ev: any) {
   const { data: tenant } = await supabase.from("tenants").select("wa_kapso_agent").eq("id", TENANT_ID).maybeSingle();
   if (tenant?.wa_kapso_agent === true && m.type !== "reaction") {
     const digitsPhone = phone.replace(/\D/g, "");
-    const { data: lead } = await supabase.from("whatsapp_leads").select("source").eq("phone", digitsPhone).maybeSingle();
+    const { data: lead } = await supabase.from("whatsapp_leads")
+      .select("source, last_message_at").eq("phone", digitsPhone).maybeSingle();
+    // Chat viejo (más de 30 días sin escribir) de alguien que no estaba en el CRM: el agente empieza de cero
+    const stale = !!lead && (!lead.last_message_at || Date.now() - new Date(lead.last_message_at).getTime() > STALE_LEAD_MS);
+    if (isNew && stale) {
+      await supabase.from("whatsapp_leads").update({
+        source: "kapso", handoff: false, history: [], profile: {}, summary: null,
+        meeting_booked_at: null, replies_today: 0, updated_at: now,
+      }).eq("phone", digitsPhone);
+    }
     if (isNew || lead?.source === "kapso") {
       await forwardToAgent({
         id: m.id, channel: "kapso", phone_number_id: ev.phone_number_id ?? conv.phone_number_id,
