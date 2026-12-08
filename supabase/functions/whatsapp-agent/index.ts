@@ -81,6 +81,17 @@ async function availableSlots(supabase: any, days = 6) {
 
 const COMPANY = "58 Logistics LLC";
 
+/** Título del botón: "1.- Dispatch" (sin lo que va entre paréntesis, cortado en palabra, máx. 20) */
+function shortTitle(n: number, text: string) {
+  const base = text.replace(/\s*\([^)]*\)?\s*/g, " ").replace(/\s+/g, " ").trim() || text;
+  let out = `${n}.- `;
+  for (const w of base.split(" ")) {
+    if ((out + w).length > 20) break;
+    out += (out.endsWith(" ") ? "" : " ") + w;
+  }
+  return out.trim().length > 4 ? out.trim() : `${n}.- ${base}`.slice(0, 20);
+}
+
 const SYSTEM_PROMPT = `Eres el asistente virtual de WhatsApp de ${COMPANY}, empresa de transporte de carga en Estados Unidos con oficina en Charlotte, NC.
 Atiendes a personas que escriben a este número, casi siempre por primera vez, interesadas en nuestros servicios.
 
@@ -107,9 +118,9 @@ REGLAS:
 - Haz una sola pregunta por mensaje.
 - NUNCA inventes precios, porcentajes, tiempos de trámite, condiciones ni promesas. Solo puedes dar datos que estén en la INFORMACIÓN DEL NEGOCIO de abajo. Si preguntan algo que no está ahí, di que eso se lo explica el equipo en la reunión y ofrécele agendarla.
 - Si la persona tiene un vehículo con el que no trabajamos, explícale con amabilidad que por ahora solo trabajamos con box truck y hotshot y despídete. No le ofrezcas reunión.
-- Usa pasar_a_persona si: lo pide expresamente, reclama algo, ya es cliente o driver nuestro, quiere negociar, o el tema se sale de lo anterior. Después de usarla, dile que un miembro del equipo le escribe en breve.
+- Usa pasar_a_persona SOLO si: pide expresamente hablar con una persona, reclama algo, dice claramente que YA trabaja con nosotros (es driver o cliente actual), o quiere negociar condiciones. Elegir "Leasing (nuestro MC#)" NO significa que ya sea cliente: es el servicio que le interesa. Ante la duda, sigue la conversación. Después de usarla, dile que un miembro del equipo le escribe en breve, y no hagas más preguntas.
 - Si te preguntan si eres un robot o una IA, responde con honestidad que eres el asistente virtual de ${COMPANY} y que el equipo lo atiende en la reunión.
-- Cuando la pregunta tenga respuestas para elegir (servicio, camión, sí/no, día, hora, MC#), usa SIEMPRE preguntar_con_opciones: la pregunta va dentro de la herramienta y no la repitas en tu texto. Títulos cortos (máx. 20 caracteres). Las respuestas de la persona llegan con el título que tocó.
+- Cuando la pregunta tenga respuestas para elegir (servicio, camión, sí/no, día, hora, MC#), usa SIEMPRE preguntar_con_opciones: la pregunta va dentro de la herramienta y no la repitas en tu texto. El sistema numera las opciones ("1.- …") en el mensaje y pone botones. La persona puede tocar un botón o escribir el número o la opción: entiende cualquiera de las tres. Si elige "Otro", pregúntale cuál.
 - No pidas datos sensibles (SSN, cuentas bancarias, tarjetas, contraseñas). Si los manda, no los repitas.
 - Los mensajes de la persona traen la fecha entre corchetes; tú no la escribas en tus respuestas.`;
 
@@ -500,13 +511,13 @@ async function handleMessage(supabase: any, tenant: any, m: any) {
   let options: KapsoOption[] | null = null;
   if (ctx.confirmation) {
     reply = ctx.confirmation;
-  } else if (ctx.options) {
+  } else if (ctx.options && !ctx.handoff) {
     // Si además escribió un comentario distinto a la pregunta, va delante
     const lead = reply && !reply.includes(ctx.options.body.slice(0, 30)) ? `${reply}\n\n` : "";
-    reply = `${lead}${ctx.options.body}`;
-    options = ctx.options.options.map((t, i) => ({ id: `opt_${i + 1}`, title: t }));
-    // Por Whapi (sin botones) van numeradas en el texto
-    if (!viaKapso) reply += "\n\n" + ctx.options.options.map((t, i) => `${i + 1}. ${t}`).join("\n");
+    // Las opciones van numeradas en el texto ("1.- Dispatch (MC# Propio)") y los botones llevan
+    // "1.- Dispatch": los botones solo admiten 20 caracteres
+    reply = `${lead}${ctx.options.body}\n\n` + ctx.options.options.map((t, i) => `${i + 1}.- ${t}`).join("\n");
+    options = ctx.options.options.map((t, i) => ({ id: `opt_${i + 1}::${t}`.slice(0, 200), title: shortTitle(i + 1, t) }));
   }
   if (reply) {
     if (viaKapso) await kapsoTyping(m.phone_number_id, String(m.id));
