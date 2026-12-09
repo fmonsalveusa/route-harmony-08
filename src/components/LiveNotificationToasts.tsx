@@ -229,6 +229,26 @@ export function LiveNotificationToasts() {
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
+      {toasts.length > 1 && (
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="flex-1 h-9 px-4 rounded-full bg-white dark:bg-card border border-[#e3e3e3] dark:border-border shadow-[0_1px_3px_rgba(60,64,67,.3)] text-xs font-medium text-[#0b57d0] dark:text-blue-300 hover:bg-[#f0f4f9] dark:hover:bg-muted flex items-center justify-center gap-1"
+          >
+            {expanded
+              ? <>Agrupar <ChevronUp className="h-3.5 w-3.5" /></>
+              : <>+{hidden} más <ChevronDown className="h-3.5 w-3.5" /></>}
+          </button>
+          <button
+            type="button"
+            onClick={() => setToasts([])}
+            className="h-9 px-4 rounded-full bg-white dark:bg-card border border-[#e3e3e3] dark:border-border shadow-[0_1px_3px_rgba(60,64,67,.3)] text-xs font-medium text-[#444746] dark:text-muted-foreground hover:bg-[#f0f4f9] dark:hover:bg-muted"
+          >
+            Cerrar todas
+          </button>
+        </div>
+      )}
       <AnimatePresence mode="popLayout">
         {visible.map((toast) => {
           const Icon = typeIcons[toast.type] || Bell;
@@ -270,26 +290,6 @@ export function LiveNotificationToasts() {
           );
         })}
       </AnimatePresence>
-      {toasts.length > 1 && (
-        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="flex-1 h-9 px-4 rounded-full bg-white dark:bg-card border border-[#e3e3e3] dark:border-border shadow-[0_1px_3px_rgba(60,64,67,.3)] text-xs font-medium text-[#0b57d0] dark:text-blue-300 hover:bg-[#f0f4f9] dark:hover:bg-muted flex items-center justify-center gap-1"
-          >
-            {expanded
-              ? <>Agrupar <ChevronUp className="h-3.5 w-3.5" /></>
-              : <>+{hidden} más <ChevronDown className="h-3.5 w-3.5" /></>}
-          </button>
-          <button
-            type="button"
-            onClick={() => setToasts([])}
-            className="h-9 px-4 rounded-full bg-white dark:bg-card border border-[#e3e3e3] dark:border-border shadow-[0_1px_3px_rgba(60,64,67,.3)] text-xs font-medium text-[#444746] dark:text-muted-foreground hover:bg-[#f0f4f9] dark:hover:bg-muted"
-          >
-            Cerrar todas
-          </button>
-        </div>
-      )}
     </div>
   );
 }
