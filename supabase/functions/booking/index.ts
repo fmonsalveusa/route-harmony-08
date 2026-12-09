@@ -2,7 +2,8 @@
 // Agenda tipo Calendly (página pública /agendar y su enlace para reagendar/cancelar).
 //  • availability: horarios libres (configuración del CRM − reuniones ya agendadas − ocupado en Google Calendar)
 //  • book / get / cancel / reschedule: sin sesión; reagendar y cancelar van con el manage_token del enlace
-//  • reminders (cron, x-cron-secret): recordatorios por email al prospecto 24 h y 1 h antes
+//  • reminders (cron, x-cron-secret): recordatorios 24 h y 1 h antes: al prospecto por WhatsApp (plantilla de Kapso)
+//    y a nosotros por email (calendar_email). Al prospecto ya NO se le manda el recordatorio por email.
 // Las invitaciones .ics salen desde el Gmail de la app (58 Logistics) al prospecto y a tu calendario.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 // nodemailer y no denomailer: denomailer rompe los asuntos largos con acentos (y con ellos todo el email)
@@ -10,6 +11,7 @@ import nodemailer from "npm:nodemailer@6.9.16";
 import ICAL from "npm:ical.js@1.5.0";
 import { isEnabled, renderMessage, sendTextLogged } from "../_shared/messaging.ts";
 import { appGmail } from "../_shared/gmail.ts";
+import { sendKapsoTemplate } from "../_shared/kapso.ts";
 import { backupSender, GMAIL_LIMIT_ERR, pairHeaders, useBackupNow } from "../_shared/smtp.ts";
 
 const corsHeaders = {
@@ -436,7 +438,7 @@ async function book(supabase: any, cfg: Settings, b: any) {
     city: clean(b.city, 100) || null, state: clean(b.state, 2) || null,
     truck_type: clean(b.truck_type, 40), service_interest: clean(b.service_interest, 60) || null,
     comments: clean(b.comments, 1000) || null,
-    meeting_date: date, meeting_time: time, duration_min: cfg.duration,
+    meeting_date: date, meeting_time: time, duration_min: cfg.duration, lang,
   }).select("*").single();
   if (error) throw error;
 
@@ -454,7 +456,27 @@ async function byToken(supabase: any, token: string) {
   return data;
 }
 
-// ─── Recordatorios por email (cron) ───
+// ─── Recordatorios (cron): al prospecto por WhatsApp, a nosotros por email ───
+
+const KAPSO_PHONE_ID = "1283277564880087"; // (980) 766-8815 por Kapso (API oficial)
+const WEEKDAY_ES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+
+async function whatsappReminder(m: any) {
+  const digits = String(m.phone ?? "").replace(/\D/g, "");
+  const to = digits.length === 10 ? `1${digits}` : digits;
+  if (to.length < 11) throw new Error("teléfono inválido");
+  const en = m.lang === "en" || /Idioma:\s*INGL[ÉE]S/i.test(String(m.comments ?? ""));
+  const [y, mo, d] = String(m.meeting_date).split("-");
+  const dow = new Date(`${m.meeting_date}T12:00:00Z`).getUTCDay();
+  const first = String(m.driver_name ?? "").trim().split(/\s+/)[0] || (en ? "there" : "");
+  if (en) {
+    const wd = new Date(`${m.meeting_date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+    return sendKapsoTemplate(KAPSO_PHONE_ID, to, "meeting_reminder", "en_US",
+      { name: first, date: `${wd} ${mo}/${d}`, time: m.meeting_time });
+  }
+  return sendKapsoTemplate(KAPSO_PHONE_ID, to, "recordatorio_reunion", "es",
+    { nombre: first, fecha: `${WEEKDAY_ES[dow]} ${mo}/${d}`, hora: m.meeting_time });
+}
 
 async function reminders(supabase: any, cfg: Settings) {
   const now = Date.now();
@@ -462,7 +484,7 @@ async function reminders(supabase: any, cfg: Settings) {
   const { data } = await supabase
     .from("meeting_requests").select("*")
     .gte("meeting_date", today).lte("meeting_date", addDays(today, 2))
-    .neq("status", "cancelled").not("email", "is", null);
+    .neq("status", "cancelled");
   let sent = 0;
   for (const m of (data as any[]) ?? []) {
     const min = parseLabel(m.meeting_time);
@@ -477,14 +499,24 @@ async function reminders(supabase: any, cfg: Settings) {
     const { data: claimed } = await supabase.from("meeting_requests")
       .update({ [col]: new Date().toISOString() }).eq("id", m.id).is(col, null).select("id");
     if (!claimed?.length) continue;
+    const soon = which === "1h" ? "en 1 hora" : "mañana";
+    // Al prospecto: WhatsApp (si falla, igual sale el email a nosotros y lo dice)
+    let waNote = "Recordatorio enviado al prospecto por WhatsApp.";
     try {
-      const soon = which === "1h" ? "en 1 hora" : "mañana";
-      await sendMail([m.email], `Recordatorio: Reunión con 58 Dispatch Service ${soon} – ${m.meeting_time} ET`,
-        emailHtml("Recordatorio de tu llamada", `Hola ${m.driver_name}, te recordamos tu reunión con 58 Dispatch Service ${soon}. Te llamaremos al ${m.phone}.`, m, "es"));
+      await whatsappReminder(m);
+    } catch (e) {
+      console.error("reminder whatsapp:", errMsg(e));
+      waNote = `⚠ No se pudo enviar el recordatorio por WhatsApp al prospecto (${errMsg(e).slice(0, 160)}).`;
+    }
+    // A nosotros: email
+    try {
+      if (cfg.calendarEmail) {
+        await sendMail([cfg.calendarEmail], `Recordatorio: Reunión ${soon} – ${m.driver_name} – ${m.meeting_time} ET`,
+          emailHtml(`Reunión ${soon}`, `Reunión con ${m.driver_name} ${soon}. Llamar al ${m.phone}. ${waNote}`, m, "es"));
+      }
       sent++;
     } catch (e) {
-      console.error("reminder:", errMsg(e));
-      await supabase.from("meeting_requests").update({ [col]: null }).eq("id", m.id);
+      console.error("reminder email:", errMsg(e));
     }
   }
   return { reminders: sent };

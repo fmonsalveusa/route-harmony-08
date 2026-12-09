@@ -59,3 +59,19 @@ export async function kapsoTyping(phoneNumberId: string, messageId: string) {
     // solo es cosmético
   }
 }
+
+/** Plantilla aprobada por Meta (para escribir fuera de la ventana de 24 h). Parámetros con nombre. */
+export function sendKapsoTemplate(phoneNumberId: string, to: string, name: string, language: string, params: Record<string, string>) {
+  return post(phoneNumberId, {
+    to: to.replace(/\D/g, ""),
+    type: "template",
+    template: {
+      name,
+      language: { code: language },
+      components: [{
+        type: "body",
+        parameters: Object.entries(params).map(([k, v]) => ({ type: "text", parameter_name: k, text: v })),
+      }],
+    },
+  });
+}
