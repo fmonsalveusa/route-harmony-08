@@ -1,7 +1,8 @@
 // deno-lint-ignore-file no-explicit-any
 // Tracking público de una carga para el broker: /track/<token> (sin login).
 // Devuelve solo lo de ESA carga: estado, paradas (ciudad/estado + coordenadas) y la ubicación del camión
-// mientras la carga está activa. Nunca el nombre/teléfono del driver ni el rate.
+// mientras la carga está activa (mismo mapa que el detalle de la carga: ruta, paradas, camión con nombre del driver).
+// Nunca el teléfono del driver ni el rate.
 //  GET ?t=<tracking_token>
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
@@ -38,7 +39,7 @@ Deno.serve(async (req) => {
 
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: load } = await supabase.from("loads")
-      .select("id, reference_number, status, driver_id, company_id, pickup_date, delivery_date, delivered_at")
+      .select("id, reference_number, status, driver_id, company_id, pickup_date, delivery_date, delivered_at, route_geometry")
       .eq("tracking_token", token).maybeSingle();
     if (!load || load.status === "cancelled") return json({ error: "not_found" }, 404);
 
@@ -53,10 +54,16 @@ Deno.serve(async (req) => {
     const active = ACTIVE.includes(load.status);
     let truck: any = null;
     if (active && load.driver_id) {
-      const { data: loc } = await supabase.from("driver_locations")
-        .select("lat, lng, speed, heading, updated_at").eq("driver_id", load.driver_id).maybeSingle();
+      const [{ data: loc }, { data: drv }] = await Promise.all([
+        supabase.from("driver_locations").select("lat, lng, speed, heading, updated_at, source")
+          .eq("driver_id", load.driver_id).maybeSingle(),
+        supabase.from("drivers").select("name").eq("id", load.driver_id).maybeSingle(),
+      ]);
       if (loc?.lat && loc?.lng) {
-        truck = { lat: loc.lat, lng: loc.lng, speed: loc.speed ?? null, heading: loc.heading ?? null, updated_at: loc.updated_at };
+        truck = {
+          lat: loc.lat, lng: loc.lng, speed: loc.speed ?? null, heading: loc.heading ?? null,
+          updated_at: loc.updated_at, source: loc.source ?? null, driver_name: drv?.name ?? null,
+        };
       }
     }
 
@@ -71,6 +78,7 @@ Deno.serve(async (req) => {
       carrier: company ? { name: company.name, mc_number: company.mc_number ?? null } : null,
       stops: ((stops as any[]) || []).map((s) => ({
         type: s.stop_type,
+        address: s.address,
         place: cityState(s.address),
         date: s.date,
         time: s.time,
@@ -80,6 +88,7 @@ Deno.serve(async (req) => {
         departed_at: s.departed_at,
       })),
       truck,
+      route: Array.isArray(load.route_geometry) && load.route_geometry.length >= 2 ? load.route_geometry : null,
     });
   } catch (e) {
     console.error("load-tracking", e);

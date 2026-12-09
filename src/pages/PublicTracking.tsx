@@ -1,23 +1,24 @@
 // Página pública de tracking de una carga para el broker: /track/:token (sin login, en inglés).
 // Datos por la Edge Function load-tracking: solo esa carga, sin nombre/teléfono del driver ni rate.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { MapContainer, TileLayer, Marker, Polyline, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { formatDistanceToNow, format, parseISO } from 'date-fns';
 import { Loader2, Truck, MapPin, CheckCircle2, Clock, Navigation } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { MAPBOX_TILE_URL, MAPBOX_TILE_OPTIONS, mapboxDrivingEta } from '@/lib/mapConfig';
+import { stopEta } from '@/lib/stopEta';
 import logo from '@/assets/logo.png';
 
-interface Stop { type: string; place: string; date: string | null; time: string | null; lat: number | null; lng: number | null; arrived_at: string | null; departed_at: string | null }
+interface Stop { type: string; address: string; place: string; date: string | null; time: string | null; lat: number | null; lng: number | null; arrived_at: string | null; departed_at: string | null }
 interface TrackData {
   reference_number: string; status: string; active: boolean; delivered: boolean;
   pickup_date: string | null; delivery_date: string | null; delivered_at: string | null;
   carrier: { name: string; mc_number: string | null } | null;
   stops: Stop[];
-  truck: { lat: number; lng: number; speed: number | null; updated_at: string } | null;
+  truck: { lat: number; lng: number; speed: number | null; updated_at: string; source: string | null; driver_name: string | null } | null;
+  route: [number, number][] | null;
 }
 
 const STATUS: Record<string, string> = {
@@ -26,26 +27,111 @@ const STATUS: Record<string, string> = {
   planned: 'Planned', tonu: 'TONU',
 };
 
-const dotIcon = (bg: string, label: string) => L.divIcon({
-  className: '',
-  html: `<div style="background:${bg};color:#fff;width:26px;height:26px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font:600 12px system-ui;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)">${label}</div>`,
-  iconSize: [26, 26], iconAnchor: [13, 13],
+const FIVE_MINUTES = 5 * 60 * 1000;
+const formatAgo = (updatedAt: string) => {
+  const diffSec = Math.round((Date.now() - new Date(updatedAt).getTime()) / 1000);
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.round(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  return `${Math.round(diffMin / 60)}h ago`;
+};
+const stopIcon = (type: string) => L.divIcon({
+  html: `<div style="background:${type === 'pickup' ? 'hsl(152,60%,40%)' : 'hsl(0,72%,51%)'};color:white;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:12px;border:2px solid white;box-shadow:0 2px 6px rgba(0,0,0,.3)">${type === 'pickup' ? 'P' : 'D'}</div>`,
+  className: '', iconSize: [28, 28], iconAnchor: [14, 14],
 });
-const truckIcon = L.divIcon({
-  className: '',
-  html: `<div style="background:#0b57d0;width:34px;height:34px;border-radius:9999px;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg></div>`,
-  iconSize: [34, 34], iconAnchor: [17, 17],
+const truckIcon = (active: boolean) => L.divIcon({
+  html: `<div style="position:relative;display:flex;align-items:center;justify-content:center">
+    <div style="position:absolute;width:36px;height:36px;border-radius:50%;background:${active ? 'hsl(215,70%,50%,0.25)' : 'hsl(30,80%,50%,0.15)'};${active ? 'animation:pulse 2s infinite' : ''}"></div>
+    <div style="width:24px;height:24px;border-radius:50%;background:${active ? '#266aad' : 'hsl(30,80%,50%)'};color:white;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:bold;border:2px solid white;box-shadow:0 2px 6px rgba(0,0,0,.4);position:relative;z-index:1">🚛</div>
+  </div>`,
+  className: '', iconSize: [36, 36], iconAnchor: [18, 18],
 });
 
-function FitBounds({ points }: { points: [number, number][] }) {
-  const map = useMap();
-  const key = points.map(p => p.join(',')).join(';');
+/** Mismo mapa que el detalle de la carga: P verde / D roja, ruta azul y el camión con su popup. */
+function TrackingMap({ data, nextStop, eta }: { data: TrackData; nextStop: Stop | null; eta: { miles: number; minutes: number } | null }) {
+  const elRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const truckRef = useRef<L.Marker | null>(null);
+  const fittedRef = useRef(false);
+
+  // Mapa, paradas y ruta (una vez)
   useEffect(() => {
-    if (points.length === 1) map.setView(points[0], 8);
-    else if (points.length > 1) map.fitBounds(L.latLngBounds(points), { padding: [40, 40] });
+    if (!elRef.current || mapRef.current) return;
+    const map = L.map(elRef.current).setView([39.8283, -98.5795], 4);
+    mapRef.current = map;
+    L.tileLayer(MAPBOX_TILE_URL, MAPBOX_TILE_OPTIONS).addTo(map);
+    const bounds: [number, number][] = [];
+    data.stops.forEach(s => {
+      if (s.lat == null || s.lng == null) return;
+      L.marker([s.lat, s.lng], { icon: stopIcon(s.type) }).addTo(map)
+        .bindPopup(`<b>${s.type === 'pickup' ? 'Pick Up' : 'Delivery'}</b><br/>${s.address}`);
+      bounds.push([s.lat, s.lng]);
+    });
+    if (data.route && data.route.length >= 2) L.polyline(data.route, { color: '#266aad', weight: 3 }).addTo(map);
+    else if (bounds.length >= 2) L.polyline(bounds, { color: '#266aad', weight: 3, dashArray: '8 4' }).addTo(map);
+    if (data.truck) bounds.push([data.truck.lat, data.truck.lng]);
+    if (bounds.length >= 2) map.fitBounds(bounds, { padding: [40, 40] });
+    else if (bounds.length === 1) map.setView(bounds[0], 10);
+    fittedRef.current = true;
+    return () => { map.remove(); mapRef.current = null; truckRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return null;
+  }, []);
+
+  // Camión: misma información que en el detalle de la carga
+  useEffect(() => {
+    const map = mapRef.current;
+    const t = data.truck;
+    if (!map) return;
+    if (!t) { if (truckRef.current) { map.removeLayer(truckRef.current); truckRef.current = null; } return; }
+    const active = Date.now() - new Date(t.updated_at).getTime() < FIVE_MINUTES;
+    const fromEld = t.source === 'eld';
+    const eldTime = new Date(t.updated_at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+    const statusLabel = fromEld ? `🚚 ELD · ${eldTime}` : active ? '🛰 GPS Live' : '📍 Last Known';
+    const statusColor = fromEld ? '#0b57d0' : active ? 'hsl(142,70%,40%)' : 'hsl(30,80%,50%)';
+    const speedMph = t.speed != null ? Math.round(t.speed * 2.237) : null;
+    let nextLine = '';
+    if (nextStop && eta) {
+      const locFresh = fromEld || Date.now() - new Date(t.updated_at).getTime() < 3 * 3600_000;
+      const e = locFresh ? stopEta(eta.minutes, nextStop) : null;
+      const etaHtml = e
+        ? `<span style="display:inline-block;margin-top:2px;padding:1px 8px;border-radius:999px;font-weight:500;${e.late ? 'background:#fce8e6;color:#c5221f' : e.late === false ? 'background:#e6f4ea;color:#137333' : 'background:#f0f4f9;color:#1f1f1f'}">ETA ${e.label}${e.late ? ' · late' : e.late === false ? ' · on time' : ''}</span><br/>`
+        : '';
+      nextLine = `<b>${Math.round(eta.miles).toLocaleString()} mi</b> to ${nextStop.type === 'pickup' ? 'Pickup' : 'Delivery'}<br/><small>${nextStop.place}</small><br/>${etaHtml}`;
+    }
+    const popupHtml = `<div style="text-align:center"><b style="color:${statusColor}">${statusLabel}</b><br/>${t.driver_name || 'Driver'}<br/>${active && speedMph != null ? `${speedMph} mph<br/>` : ''}${nextLine}<small>${formatAgo(t.updated_at)}</small></div>`;
+    if (truckRef.current) {
+      truckRef.current.setLatLng([t.lat, t.lng]);
+      truckRef.current.setIcon(truckIcon(active));
+      truckRef.current.getPopup()?.setContent(popupHtml);
+    } else {
+      truckRef.current = L.marker([t.lat, t.lng], { icon: truckIcon(active), zIndexOffset: 1000 }).addTo(map).bindPopup(popupHtml);
+    }
+  }, [data, nextStop, eta]);
+
+  const gps = data.truck ? (Date.now() - new Date(data.truck.updated_at).getTime() < FIVE_MINUTES ? 'active' : 'stale') : 'none';
+  return (
+    <div className="mt-4 rounded-3xl overflow-hidden border border-[#e3e3e3] bg-white relative" style={{ height: 520, zIndex: 0 }}>
+      <div ref={elRef} style={{ height: '100%', zIndex: 0 }} />
+      {gps !== 'none' && (
+        <div className="absolute top-2 right-2 z-[1000] pointer-events-none">
+          {gps === 'active' ? (
+            <div className="flex items-center gap-1.5 bg-green-600/90 text-white text-xs font-semibold px-2.5 py-1 rounded-full shadow-md backdrop-blur-sm">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
+              </span>
+              GPS Active
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 bg-orange-500/90 text-white text-xs font-semibold px-2.5 py-1 rounded-full shadow-md backdrop-blur-sm">
+              <span className="relative flex h-2 w-2"><span className="relative inline-flex rounded-full h-2 w-2 bg-white/70"></span></span>
+              Last Location
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function PublicTracking() {
@@ -68,8 +154,8 @@ export default function PublicTracking() {
     return () => { cancelled = true; clearInterval(timer); };
   }, [token]);
 
-  // Próxima parada: la primera de la que el camión todavía no salió (en la entrega, a la que no llegó)
-  const nextStop = useMemo(() => data?.stops.find(s => (s.type === 'delivery' ? !s.arrived_at : !s.departed_at)) ?? null, [data]);
+  // Próxima parada: la primera a la que el camión todavía no llegó (igual que el detalle de la carga)
+  const nextStop = useMemo(() => data?.stops.find(s => !s.arrived_at && s.lat != null && s.lng != null) ?? null, [data]);
 
   useEffect(() => {
     if (!data?.truck || !nextStop?.lat || !nextStop?.lng) { setEta(null); return; }
@@ -91,10 +177,8 @@ export default function PublicTracking() {
     return <Shell><div className="flex justify-center py-20"><Loader2 className="h-7 w-7 animate-spin text-[#0b57d0]" /></div></Shell>;
   }
 
-  const stopPoints = data.stops.filter(s => s.lat && s.lng).map(s => [s.lat!, s.lng!] as [number, number]);
-  const points = [...stopPoints, ...(data.truck ? [[data.truck.lat, data.truck.lng] as [number, number]] : [])];
   const etaAt = eta ? new Date(Date.now() + eta.minutes * 60_000) : null;
-  let pCount = 0, dCount = 0;
+  const hasMap = data.stops.some(s => s.lat != null && s.lng != null) || !!data.truck;
 
   return (
     <Shell>
@@ -128,30 +212,7 @@ export default function PublicTracking() {
         </div>
       )}
 
-      {points.length > 0 && (
-        <div className="mt-4 h-[380px] rounded-3xl overflow-hidden border border-[#e3e3e3]">
-          <MapContainer center={points[0]} zoom={6} style={{ height: '100%', width: '100%' }} scrollWheelZoom={false}>
-            <TileLayer url={MAPBOX_TILE_URL} {...MAPBOX_TILE_OPTIONS} />
-            <FitBounds points={points} />
-            {stopPoints.length > 1 && <Polyline positions={stopPoints} pathOptions={{ color: '#747775', weight: 2, dashArray: '6 6' }} />}
-            {data.stops.map((s, i) => {
-              if (!s.lat || !s.lng) return null;
-              const isP = s.type === 'pickup';
-              const label = isP ? `P${++pCount}` : `D${++dCount}`;
-              return (
-                <Marker key={i} position={[s.lat, s.lng]} icon={dotIcon(isP ? '#e37400' : '#188038', label)}>
-                  <Tooltip>{isP ? 'Pickup' : 'Delivery'}: {s.place}</Tooltip>
-                </Marker>
-              );
-            })}
-            {data.truck && (
-              <Marker position={[data.truck.lat, data.truck.lng]} icon={truckIcon} zIndexOffset={1000}>
-                <Tooltip>Truck · {formatDistanceToNow(new Date(data.truck.updated_at), { addSuffix: true })}</Tooltip>
-              </Marker>
-            )}
-          </MapContainer>
-        </div>
-      )}
+      {hasMap && <TrackingMap data={data} nextStop={nextStop} eta={eta} />}
 
       <div className="mt-4 rounded-3xl border border-[#e3e3e3] divide-y divide-[#f0f4f9]">
         {data.stops.map((s, i) => {
@@ -176,7 +237,7 @@ export default function PublicTracking() {
           );
         })}
       </div>
-      <p className="mt-4 text-[11px] text-[#747775] text-center">Location updates automatically every minute. Miles and arrival time are estimates.</p>
+      <p className="mt-4 text-[11px] text-[#747775] text-center">Tap the truck on the map for details. Location updates automatically every minute. Miles and arrival time are estimates.</p>
     </Shell>
   );
 }
