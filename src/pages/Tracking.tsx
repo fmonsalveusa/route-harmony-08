@@ -719,7 +719,15 @@ const Tracking = () => {
         if (cancelled || !rows || rows.length === 0) return;
         // Fecha de cierre: la entrega; en TONU, el pickup
         // Si la carga no tiene delivery_date, se usa el día en que se marcó Delivered (si no, quedaba al final y ganaba una carga vieja)
-        const endDate = (l: any) => String((l.status === 'tonu' ? l.pickup_date : (l.delivery_date || l.delivered_at || l.pickup_date)) || '').slice(0, 10);
+        // Si delivery_date quedó con una fecha posterior a cuando se marcó Delivered (ej. #5784782: 12-12 pero entregada el 12-07),
+        // vale la fecha real de entrega: se toma la más temprana de las dos
+        const etDay = (ts: string | null) => ts ? new Date(ts).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : '';
+        const endDate = (l: any) => {
+          if (l.status === 'tonu') return String(l.pickup_date || '').slice(0, 10);
+          const dd = String(l.delivery_date || '').slice(0, 10), da = etDay(l.delivered_at);
+          if (dd && da) return dd < da ? dd : da;
+          return dd || da || String(l.pickup_date || '').slice(0, 10);
+        };
         const deliveredLoads = [...rows].sort((a, b) =>
           endDate(b).localeCompare(endDate(a)) || String(b.created_at).localeCompare(String(a.created_at)));
 
