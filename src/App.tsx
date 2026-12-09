@@ -31,6 +31,7 @@ import CRM from "./pages/CRM";
 import NotFound from "./pages/NotFound";
 import DriverOnboarding from "./pages/DriverOnboarding";
 import Booking from "./pages/Booking";
+import PublicTracking from "./pages/PublicTracking";
 import Install from "./pages/Install";
 import Landing from "./pages/Landing";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
@@ -188,6 +189,7 @@ const AppRoutes = () => {
     <Routes>
       <Route path="/auth" element={user ? <Navigate to={getRedirectPath()} replace /> : <Auth />} />
       <Route path="/onboarding/:token" element={<DriverOnboarding />} />
+      <Route path="/track/:token" element={<PublicTracking />} />
       <Route path="/agendar" element={<Booking />} />
       <Route path="/agendar/:token" element={<Booking />} />
       <Route path="/install" element={<Install />} />

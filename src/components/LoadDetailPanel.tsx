@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { TrackingLinkButton } from '@/components/TrackingLinkButton';
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
@@ -1525,6 +1526,7 @@ export const LoadDetailPanel = ({ load, drivers, trucks, dispatchers, companies,
           <div className="flex items-center gap-2">
             <h4 className="text-[15px] font-medium text-[#1f1f1f] dark:text-foreground">Load Detail</h4>
             <CopyLoadInfoButton load={load} totalMiles={totalMiles} emptyMiles={emptyMiles} rpm={rpm} driver={driver} dispatcher={dispatcher} />
+            <TrackingLinkButton load={load} />
           </div>
         </div>
             <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-self-center">

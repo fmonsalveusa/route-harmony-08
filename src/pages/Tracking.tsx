@@ -1,4 +1,5 @@
 ﻿import { Fragment, useState, useMemo, useEffect, useRef } from 'react';
+import { TrackingLinkButton } from '@/components/TrackingLinkButton';
 import { StatusChipSelect, LOAD_STATUS_CHIPS, ALL_CHIP } from '@/components/StatusChipSelect';
 import { SEARCH_PILL } from '@/components/FilterChip';
 import { ServiceTypeBadge } from '@/components/ServiceTypeBadge';
@@ -2260,7 +2261,10 @@ const Tracking = () => {
                 <Eye className="h-4 w-4 text-[#0b57d0] dark:text-blue-300" />
                 Load Details — {selectedLoad.reference_number}
               </CardTitle>
-              <StatusBadge status={selectedLoad.status} />
+              <div className="flex items-center gap-2">
+                <TrackingLinkButton load={selectedLoad} />
+                <StatusBadge status={selectedLoad.status} />
+              </div>
             </div>
           </CardHeader>
           <CardContent>

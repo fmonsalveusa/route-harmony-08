@@ -92,3 +92,6 @@ verify_jwt = false
 
 [functions.kapso-inbound]
 verify_jwt = false
+
+[functions.load-tracking]
+verify_jwt = false
