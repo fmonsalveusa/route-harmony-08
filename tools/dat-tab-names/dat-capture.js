@@ -85,7 +85,10 @@
     const res = await origFetch.apply(this, arguments);
     try {
       const url = typeof input === "string" ? input : input?.url || String(input || "");
-      if (isDat(url)) res.clone().text().then(publish, () => {});
+      // Los canales en vivo de DAT (text/event-stream: cargas nuevas, notificaciones) quedan abiertos
+      // muchos minutos: copiarlos los duplicaba en memoria y podía trabar la lista en vivo. Solo JSON.
+      const ct = res.headers.get("content-type") || "";
+      if (isDat(url) && ct.includes("json")) res.clone().text().then(publish, () => {});
     } catch {}
     return res;
   };
