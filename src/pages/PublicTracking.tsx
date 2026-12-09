@@ -88,7 +88,6 @@ function TrackingMap({ data, nextStop, eta }: { data: TrackData; nextStop: Stop 
     const eldTime = new Date(t.updated_at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
     const statusLabel = fromEld ? `🚚 ELD · ${eldTime}` : active ? '🛰 GPS Live' : '📍 Last Known';
     const statusColor = fromEld ? '#0b57d0' : active ? 'hsl(142,70%,40%)' : 'hsl(30,80%,50%)';
-    const speedMph = t.speed != null ? Math.round(t.speed * 2.237) : null;
     let nextLine = '';
     if (nextStop && eta) {
       const locFresh = fromEld || Date.now() - new Date(t.updated_at).getTime() < 3 * 3600_000;
@@ -98,7 +97,7 @@ function TrackingMap({ data, nextStop, eta }: { data: TrackData; nextStop: Stop 
         : '';
       nextLine = `<b>${Math.round(eta.miles).toLocaleString()} mi</b> to ${nextStop.type === 'pickup' ? 'Pickup' : 'Delivery'}<br/><small>${nextStop.place}</small><br/>${etaHtml}`;
     }
-    const popupHtml = `<div style="text-align:center"><b style="color:${statusColor}">${statusLabel}</b><br/>${t.driver_name || 'Driver'}<br/>${active && speedMph != null ? `${speedMph} mph<br/>` : ''}${nextLine}<small>${formatAgo(t.updated_at)}</small></div>`;
+    const popupHtml = `<div style="text-align:center"><b style="color:${statusColor}">${statusLabel}</b><br/>${t.driver_name || 'Driver'}<br/>${nextLine}<small>${formatAgo(t.updated_at)}</small></div>`;
     if (truckRef.current) {
       truckRef.current.setLatLng([t.lat, t.lng]);
       truckRef.current.setIcon(truckIcon(active));
