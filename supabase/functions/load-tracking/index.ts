@@ -2,7 +2,7 @@
 // Tracking público de una carga para el broker: /track/<token> (sin login).
 // Devuelve solo lo de ESA carga: estado, paradas (ciudad/estado + coordenadas) y la ubicación del camión
 // mientras la carga está activa (mismo mapa que el detalle de la carga: ruta, paradas, camión con nombre del driver).
-// Nunca el teléfono del driver ni el rate.
+// Mientras la carga está activa también va el nombre y teléfono del driver (lo pidió Fran). Nunca el rate.
 //  GET ?t=<tracking_token>
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
@@ -56,12 +56,14 @@ Deno.serve(async (req) => {
 
     const active = ACTIVE.includes(load.status);
     let truck: any = null;
+    let driver: { name: string | null; phone: string | null } | null = null;
     if (active && load.driver_id) {
       const [{ data: loc }, { data: drv }] = await Promise.all([
         supabase.from("driver_locations").select("lat, lng, speed, heading, updated_at, source")
           .eq("driver_id", load.driver_id).maybeSingle(),
-        supabase.from("drivers").select("name").eq("id", load.driver_id).maybeSingle(),
+        supabase.from("drivers").select("name, phone").eq("id", load.driver_id).maybeSingle(),
       ]);
+      if (drv) driver = { name: drv.name ?? null, phone: drv.phone ?? null };
       if (loc?.lat && loc?.lng) {
         truck = {
           lat: loc.lat, lng: loc.lng, speed: loc.speed ?? null, heading: loc.heading ?? null,
@@ -91,6 +93,7 @@ Deno.serve(async (req) => {
         departed_at: s.departed_at,
       })),
       truck,
+      driver,
       route: Array.isArray(routeRow?.geometry) && routeRow.geometry.length >= 2 ? routeRow.geometry : null,
     });
   } catch (e) {

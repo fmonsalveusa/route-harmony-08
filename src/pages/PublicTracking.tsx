@@ -19,6 +19,7 @@ interface TrackData {
   stops: Stop[];
   truck: { lat: number; lng: number; speed: number | null; updated_at: string; source: string | null; driver_name: string | null } | null;
   route: [number, number][] | null;
+  driver: { name: string | null; phone: string | null } | null;
 }
 
 const STATUS: Record<string, string> = {
@@ -28,6 +29,11 @@ const STATUS: Record<string, string> = {
 };
 
 const FIVE_MINUTES = 5 * 60 * 1000;
+// "9805551234" / "+19805551234" → "(980) 555-1234"
+const fmtPhone = (p: string) => {
+  const d = p.replace(/\D/g, '').slice(-10);
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p;
+};
 const formatAgo = (updatedAt: string) => {
   const diffSec = Math.round((Date.now() - new Date(updatedAt).getTime()) / 1000);
   if (diffSec < 60) return `${diffSec}s ago`;
@@ -184,7 +190,17 @@ export default function PublicTracking() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs text-[#444746]">Load</p>
-          <h1 className="text-2xl font-medium text-[#1f1f1f]">#{data.reference_number}</h1>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="text-2xl font-medium text-[#1f1f1f]">#{data.reference_number}</h1>
+            {data.driver?.name && (
+              <span className="text-sm text-[#1f1f1f]">
+                Driver: <span className="font-medium">{data.driver.name}</span>
+                {data.driver.phone && (
+                  <> · <a href={`tel:${data.driver.phone.replace(/[^\d+]/g, '')}`} className="font-medium text-[#0b57d0] hover:underline">{fmtPhone(data.driver.phone)}</a></>
+                )}
+              </span>
+            )}
+          </div>
           {data.carrier && (
             <p className="text-sm text-[#444746]">{data.carrier.name}{data.carrier.mc_number ? ` · MC# ${data.carrier.mc_number}` : ''}</p>
           )}
