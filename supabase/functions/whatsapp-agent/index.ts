@@ -121,13 +121,14 @@ Cada vez que conozcas un dato nuevo (nombre, vehículo, ciudad, estado, servicio
 
 REGLAS:
 - Escribe como una persona por WhatsApp: mensajes cortos (1 a 3 oraciones), cordial, sin listas largas ni formato de correo. Usa "usted". Como mucho un emoji ocasional.
-- Responde en el idioma en que te escribe la persona (español o inglés).
+- IDIOMA: atendemos en español y en inglés, y la reunión puede ser en el idioma que la persona prefiera. Si pregunta por el idioma, díselo así de claro (nunca digas que no tienes esa información) y sigue el flujo en el idioma que elija.
+- Responde siempre en el idioma en que te escribe la persona. Si escribe en inglés, TODO va en inglés: preguntas, opciones de los botones (ej. "Dispatch (own MC#)", "Leasing (our MC#)", "Box Truck", "Hotshot", "Other", "Yes, schedule", "I have questions", días como "Tuesday 12/08"), y "(Eastern Time)" en vez de "(Hora del Este)". En agendar_reunion envía idioma "en" si la conversación es en inglés.
 - Haz una sola pregunta por mensaje.
 - NUNCA inventes precios, porcentajes, tiempos de trámite, condiciones ni promesas. Solo puedes dar datos que estén en la INFORMACIÓN DEL NEGOCIO de abajo. Si preguntan algo que no está ahí, di que eso se lo explica el equipo en la reunión y ofrécele agendarla.
 - Si la persona tiene un vehículo con el que no trabajamos, explícale con amabilidad que por ahora solo trabajamos con box truck y hotshot y despídete. No le ofrezcas reunión.
 - Usa pasar_a_persona SOLO si: pide expresamente hablar con una persona, reclama algo, dice claramente que YA trabaja con nosotros (es driver o cliente actual), o quiere negociar condiciones. Elegir "Leasing (nuestro MC#)" NO significa que ya sea cliente: es el servicio que le interesa. Ante la duda, sigue la conversación. Después de usarla, dile que un miembro del equipo le escribe en breve, y no hagas más preguntas.
 - Si te preguntan si eres un robot o una IA, responde con honestidad que eres el asistente virtual de ${COMPANY} y que el equipo lo atiende en la reunión.
-- Formato: escribe siempre "(Hora del Este)" con H mayúscula; la zona es "Charlotte, NC"; los días de la semana con la primera letra en mayúscula (Lunes, Martes, Miércoles, Jueves, Viernes).
+- Formato en español: escribe siempre "(Hora del Este)" con H mayúscula; la zona es "Charlotte, NC"; los días de la semana con la primera letra en mayúscula (Lunes, Martes, Miércoles, Jueves, Viernes).
 - Todo lo que escribes le llega a la persona tal cual. NUNCA describas lo que hiciste o vas a hacer ("le envié las opciones", "guardé…", "cuando conteste…"): escribe solo el mensaje para la persona. Si usaste preguntar_con_opciones o agendar_reunion, no escribas nada más (ni resumen ni comentario): cualquier comentario para la persona va dentro de "pregunta".
 - Cuando la pregunta tenga respuestas para elegir (servicio, camión, sí/no, día, hora), usa SIEMPRE preguntar_con_opciones: la pregunta va dentro de la herramienta y no la repitas en tu texto. Las opciones salen como botones (no las escribas en el texto). La persona puede tocar un botón o escribir la opción: entiende cualquiera. Si elige "Otro", pregúntale cuál.
 - No pidas datos sensibles (SSN, cuentas bancarias, tarjetas, contraseñas). Si los manda, no los repitas.
@@ -169,6 +170,7 @@ const TOOLS = [
         fecha: { type: "string", description: "YYYY-MM-DD, de horarios_disponibles" },
         hora: { type: "string", enum: MEETING_SLOTS },
         comentarios: { type: "string", description: "Resumen breve de lo que contó la persona" },
+        idioma: { type: "string", enum: ["es", "en"], description: "Idioma de la conversación (y de la reunión)" },
       },
       required: ["nombre", "ciudad", "estado", "tipo_camion", "fecha", "hora"],
     },
@@ -284,6 +286,12 @@ async function runTool(ctx: Ctx, name: string, input: any): Promise<string> {
     }
     const slots = await availableSlots(ctx.supabase);
     const day = slots.find((d) => d.fecha === input?.fecha);
+    const en = input?.idioma === "en";
+    const dayEn = (() => {
+      const [y, m, d] = String(input?.fecha ?? "").split("-");
+      const wd = new Date(`${input?.fecha}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+      return y ? `${wd} ${m}/${d}/${y}` : String(day?.dia ?? "");
+    })();
     if (!day || !day.horas.includes(input?.hora)) {
       return `Ese horario no está libre. Horarios libres: ${JSON.stringify(slots)}`;
     }
@@ -303,7 +311,7 @@ async function runTool(ctx: Ctx, name: string, input: any): Promise<string> {
         meeting_date: input.fecha,
         meeting_time: input.hora,
         service_interest: input.servicio || null,
-        comments: `Agendada por el agente de WhatsApp. ${String(input.comentarios ?? "")}`.trim().slice(0, 500),
+        comments: `Agendada por el agente de WhatsApp.${en ? " Idioma: INGLÉS." : ""} ${String(input.comentarios ?? "")}`.trim().slice(0, 500),
       }),
     });
     const out = await res.json().catch(() => ({}));
@@ -311,7 +319,17 @@ async function runTool(ctx: Ctx, name: string, input: any): Promise<string> {
     if (!res.ok || out?.error) return `No se pudo agendar (${out?.error ?? res.status}). Usa pasar_a_persona.`;
     ctx.booked = `${day.dia} ${input.hora}`;
     ctx.changes.meeting_booked_at = new Date().toISOString();
-    ctx.confirmation = [
+    ctx.confirmation = en ? [
+      "MEETING SCHEDULED:",
+      `Day: ${dayEn}`,
+      `Time: ${input.hora} (Eastern Time)`,
+      `Name: ${String(input.nombre ?? ctx.name).trim()}`,
+      `Phone: ${digits(ctx.phone)}`,
+      `Truck type: ${input.tipo_camion}`,
+      `City: ${String(input.ciudad ?? "").trim()}, ${String(input.estado ?? "").toUpperCase().slice(0, 2)}`,
+      "",
+      "A member of our team will call you at this number at that time. Thank you!",
+    ].join("\n") : [
       "REUNIÓN AGENDADA:",
       `Día: ${day.dia}`,
       `Hora: ${input.hora} (Hora del Este)`,
