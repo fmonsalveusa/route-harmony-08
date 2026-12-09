@@ -38,17 +38,20 @@ Deno.serve(async (req) => {
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return json({ error: "not_found" }, 404);
 
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const { data: load } = await supabase.from("loads")
-      .select("id, reference_number, status, driver_id, company_id, pickup_date, delivery_date, delivered_at, route_geometry")
+    const { data: load, error: loadErr } = await supabase.from("loads")
+      .select("id, reference_number, status, driver_id, company_id, pickup_date, delivery_date, delivered_at")
       .eq("tracking_token", token).maybeSingle();
+    if (loadErr) console.error("load-tracking select", loadErr.message);
     if (!load || load.status === "cancelled") return json({ error: "not_found" }, 404);
 
-    const [{ data: stops }, { data: company }] = await Promise.all([
+    const [{ data: stops }, { data: company }, { data: routeRow }] = await Promise.all([
       supabase.from("load_stops").select("stop_type, address, stop_order, date, time, lat, lng, arrived_at, departed_at")
         .eq("load_id", load.id).order("stop_order"),
       load.company_id
         ? supabase.from("companies").select("name, mc_number").eq("id", load.company_id).maybeSingle()
         : Promise.resolve({ data: null } as any),
+      // La ruta del mapa vive en su propia tabla (load_routes)
+      supabase.from("load_routes").select("geometry").eq("load_id", load.id).maybeSingle(),
     ]);
 
     const active = ACTIVE.includes(load.status);
@@ -88,7 +91,7 @@ Deno.serve(async (req) => {
         departed_at: s.departed_at,
       })),
       truck,
-      route: Array.isArray(load.route_geometry) && load.route_geometry.length >= 2 ? load.route_geometry : null,
+      route: Array.isArray(routeRow?.geometry) && routeRow.geometry.length >= 2 ? routeRow.geometry : null,
     });
   } catch (e) {
     console.error("load-tracking", e);
