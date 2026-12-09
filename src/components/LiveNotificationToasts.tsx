@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X, MapPin, Camera, Truck, Bell, UserPlus, Wrench, Package, Mail, MailWarning, FileSignature, MessageCircle } from 'lucide-react';
+import { X, ChevronDown, ChevronUp, MapPin, Camera, Truck, Bell, UserPlus, Wrench, Package, Mail, MailWarning, FileSignature, MessageCircle } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
 interface LiveToast {
@@ -14,7 +14,15 @@ interface LiveToast {
   message: string;
   load_id: string | null;
   created_at: string;
+  expiresAt: number | null; // null = se queda hasta que la cierren
 }
+
+// Las que piden acción se quedan hasta que las cierren; las demás se van solas
+const STICKY_TYPES = new Set([
+  'whatsapp_message', 'document_signed', 'pod_uploaded', 'new_driver_onboarded',
+  'maintenance', 'broker_email_failed', 'broker_email_thread',
+]);
+const AUTO_CLOSE_MS = 20_000;
 
 const typeIcons: Record<string, typeof Bell> = {
   driver_arrived: MapPin,
@@ -65,6 +73,8 @@ function showBrowserNotification(title: string, body: string) {
 
 export function LiveNotificationToasts() {
   const [toasts, setToasts] = useState<LiveToast[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  const hoveringRef = useRef(false);
   const { profile, role, isMasterAdmin } = useAuth();
   const isAdmin = role === 'admin' || isMasterAdmin;
   const navigate = useNavigate();
@@ -99,9 +109,10 @@ export function LiveNotificationToasts() {
         message: n.message,
         load_id: n.load_id,
         created_at: n.created_at,
+        expiresAt: STICKY_TYPES.has(n.type) ? null : Date.now() + AUTO_CLOSE_MS,
       };
 
-      setToasts((prev) => [toast, ...prev].slice(0, 5));
+      setToasts((prev) => [toast, ...prev.filter((t) => t.id !== toast.id)].slice(0, 20));
 
       // Refresh loads data when a status change or driver action notification arrives.
       // Debounced: if multiple notifications arrive in quick succession,
@@ -157,8 +168,32 @@ export function LiveNotificationToasts() {
     };
   }, [profile?.tenant_id]);
 
+  // Cierre automático (pausado mientras el mouse está encima)
+  useEffect(() => {
+    if (!toasts.some((t) => t.expiresAt)) return;
+    const timer = setInterval(() => {
+      if (hoveringRef.current) return;
+      const now = Date.now();
+      setToasts((prev) => (prev.some((t) => t.expiresAt && t.expiresAt <= now)
+        ? prev.filter((t) => !t.expiresAt || t.expiresAt > now) : prev));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [toasts]);
+
+  useEffect(() => {
+    if (toasts.length <= 1) setExpanded(false);
+  }, [toasts.length]);
+
   const dismiss = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const onMouseEnter = () => { hoveringRef.current = true; };
+  // Al salir el mouse, las que iban a cerrarse esperan al menos 5 s más
+  const onMouseLeave = () => {
+    hoveringRef.current = false;
+    const min = Date.now() + 5000;
+    setToasts((prev) => prev.map((t) => (t.expiresAt && t.expiresAt < min ? { ...t, expiresAt: min } : t)));
   };
 
  const handleClick = async (toast: LiveToast) => {
@@ -183,11 +218,19 @@ export function LiveNotificationToasts() {
 
   if (toasts.length === 0) return null;
 
+  const visible = expanded ? toasts : toasts.slice(0, 1);
+  const hidden = toasts.length - visible.length;
+
   return (
-    // Arriba a la derecha, debajo del encabezado: abajo a la derecha ya salen los avisos cortos de las acciones
-    <div className="fixed top-20 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none">
+    // Arriba a la derecha, debajo del encabezado: abajo a la derecha ya salen los avisos cortos de las acciones.
+    // Se ve solo la última; las demás quedan agrupadas en "+N más"
+    <div
+      className="fixed top-20 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] max-h-[calc(100vh-6rem)] overflow-y-auto pointer-events-none"
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+    >
       <AnimatePresence mode="popLayout">
-        {toasts.map((toast) => {
+        {visible.map((toast) => {
           const Icon = typeIcons[toast.type] || Bell;
           const color = typeColors[toast.type] || 'text-primary';
 
@@ -199,7 +242,7 @@ export function LiveNotificationToasts() {
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: 120, scale: 0.95 }}
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-              className="pointer-events-auto cursor-pointer rounded-2xl bg-white dark:bg-card border border-[#e3e3e3] dark:border-border shadow-[0_1px_3px_rgba(60,64,67,.3),0_4px_8px_3px_rgba(60,64,67,.15)] hover:shadow-[0_2px_6px_rgba(60,64,67,.3),0_8px_16px_6px_rgba(60,64,67,.15)] transition-shadow"
+              className="pointer-events-auto cursor-pointer rounded-2xl bg-white dark:bg-card border border-[#e3e3e3] dark:border-border shadow-[0_1px_3px_rgba(60,64,67,.3),0_4px_8px_3px_rgba(60,64,67,.15)] hover:shadow-[0_2px_6px_rgba(60,64,67,.3),0_8px_16px_6px_rgba(60,64,67,.15)] transition-shadow shrink-0"
               onClick={() => handleClick(toast)}
             >
               <div className="flex items-start gap-3 px-4 py-3">
@@ -227,6 +270,26 @@ export function LiveNotificationToasts() {
           );
         })}
       </AnimatePresence>
+      {toasts.length > 1 && (
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="flex-1 h-9 px-4 rounded-full bg-white dark:bg-card border border-[#e3e3e3] dark:border-border shadow-[0_1px_3px_rgba(60,64,67,.3)] text-xs font-medium text-[#0b57d0] dark:text-blue-300 hover:bg-[#f0f4f9] dark:hover:bg-muted flex items-center justify-center gap-1"
+          >
+            {expanded
+              ? <>Agrupar <ChevronUp className="h-3.5 w-3.5" /></>
+              : <>+{hidden} más <ChevronDown className="h-3.5 w-3.5" /></>}
+          </button>
+          <button
+            type="button"
+            onClick={() => setToasts([])}
+            className="h-9 px-4 rounded-full bg-white dark:bg-card border border-[#e3e3e3] dark:border-border shadow-[0_1px_3px_rgba(60,64,67,.3)] text-xs font-medium text-[#444746] dark:text-muted-foreground hover:bg-[#f0f4f9] dark:hover:bg-muted"
+          >
+            Cerrar todas
+          </button>
+        </div>
+      )}
     </div>
   );
 }
