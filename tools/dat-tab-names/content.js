@@ -73,7 +73,78 @@
       chip.classList.toggle("du-empty", !label);
       chip.style.background = label ? label.color : "";
       chip.title = label ? `Driver: ${label.name} (clic para cambiar)` : "Ponle el nombre del driver a esta búsqueda";
+      // Ojo tachado: ocultar la pestaña (el driver ya tiene carga). Se recupera en "Ocultas (N)".
+      let hide = row.querySelector(".du-hide");
+      if (label && !hide) {
+        hide = document.createElement("span");
+        hide.className = "du-hide";
+        hide.innerHTML = EYE_OFF;
+        hide.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); setHidden(keyOf(tab), true); }, true);
+        row.appendChild(hide);
+      } else if (!label && hide) hide.remove();
+      if (hide && label) hide.title = `${label.name} ya tiene carga: ocultar esta pestaña (vuelve con "Ocultas")`;
+      const hidden = !!label?.hidden;
+      if (tab.classList.contains("du-tab-hidden") !== hidden) tab.classList.toggle("du-tab-hidden", hidden);
     });
+    // Si la pestaña que se ve quedó oculta, se pasa a la primera visible
+    const sel = tabs().find((t) => t.getAttribute("aria-selected") === "true");
+    if (sel?.classList.contains("du-tab-hidden")) tabs().find((t) => !t.classList.contains("du-tab-hidden"))?.click();
+    renderHiddenPill();
+  }
+
+  const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 6.5c3.8 0 7.2 2.1 8.8 5.5-.6 1.3-1.5 2.4-2.6 3.3l1.4 1.4c1.4-1.2 2.5-2.8 3.2-4.7C21.1 7.6 16.9 4.5 12 4.5c-1.3 0-2.5.2-3.7.6l1.7 1.7c.7-.2 1.3-.3 2-.3zM2.7 3.3 1.3 4.7l2.6 2.6C2.6 8.6 1.5 10.2.8 12c1.7 4.4 5.9 7.5 11.2 7.5 1.5 0 3-.3 4.3-.8l3.4 3.4 1.4-1.4L2.7 3.3zm7.5 7.5 3 3c-.4.2-.8.3-1.2.3-1.4 0-2.5-1.1-2.5-2.5 0-.3.1-.6.2-.8h.5zM12 17.5c-3.8 0-7.2-2.1-8.8-5.5.6-1.3 1.4-2.3 2.4-3.2l2 2c-.2.5-.3 1.1-.3 1.7 0 2.5 2 4.5 4.5 4.5.6 0 1.2-.1 1.7-.3l1 1c-.8.2-1.6.3-2.5.3z"/></svg>';
+
+  function setHidden(key, hidden) {
+    if (!key || !labels[key]) return;
+    if (hidden) labels[key].hidden = true; else delete labels[key].hidden;
+    save(); render();
+  }
+
+  // Botón "Ocultas (N)" al lado del indicador de mercado: lista las pestañas ocultas para volver a mostrarlas
+  function renderHiddenPill() {
+    const hiddenTabs = tabs().filter((t) => t.classList.contains("du-tab-hidden"));
+    for (const bar of document.querySelectorAll(".search-filters")) {
+      const cfg = bar.querySelector(":scope > .du-cfg");
+      let pill = bar.querySelector(":scope > .du-hidden-tabs");
+      if (!hiddenTabs.length || !cfg) { pill?.remove(); continue; }
+      if (!pill) {
+        pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "du-hidden-tabs";
+        pill.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openHiddenList(pill); });
+        (bar.querySelector(":scope > .du-mkt-status") || cfg).before(pill);
+      }
+      const text = `Ocultas (${hiddenTabs.length})`;
+      if (pill.textContent !== text) pill.textContent = text;
+      pill.title = "Pestañas de drivers que ya tienen carga. Clic para volver a mostrarlas";
+    }
+  }
+
+  function openHiddenList(anchor) {
+    document.querySelector(".du-pop")?.remove();
+    const items = tabs().filter((t) => t.classList.contains("du-tab-hidden")).map((t) => ({ tab: t, key: keyOf(t) })).filter((x) => x.key && labels[x.key]);
+    const pop = document.createElement("div");
+    pop.className = "du-pop du-hidden-pop";
+    pop.innerHTML = `<div style="font-weight:600;margin-bottom:6px">Pestañas ocultas</div>` +
+      items.map((x, i) => `<div class="du-hid-item"><span class="du-hid-dot" style="background:${escA(labels[x.key].color)}"></span>` +
+        `<span class="du-hid-txt"><b>${escA(labels[x.key].name)}</b><br><small>${escA(x.key)}</small></span>` +
+        `<button data-i="${i}">Mostrar</button></div>`).join("") +
+      `<div class="du-actions"><button class="du-all">Mostrar todas</button><button class="du-cancel">Cerrar</button></div>`;
+    const close = () => { pop.remove(); document.removeEventListener("mousedown", outside, true); };
+    const outside = (e) => { if (!pop.contains(e.target)) close(); };
+    pop.querySelectorAll("button[data-i]").forEach((b) => b.addEventListener("click", () => {
+      const x = items[+b.dataset.i];
+      setHidden(x.key, false);
+      close();
+      x.tab.click(); // se abre la pestaña que se volvió a mostrar
+    }));
+    pop.querySelector(".du-all").addEventListener("click", () => { for (const x of items) delete labels[x.key].hidden; save(); render(); close(); });
+    pop.querySelector(".du-cancel").addEventListener("click", close);
+    const rc = anchor.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, Math.min(rc.left, window.innerWidth - 300))}px`;
+    pop.style.top = `${rc.bottom + 6}px`;
+    document.body.appendChild(pop);
+    setTimeout(() => document.addEventListener("mousedown", outside, true), 0);
   }
 
   // Perfil de cada driver (compartido entre pestañas y computadoras con el mismo usuario de Chrome):
@@ -103,7 +174,7 @@
       <datalist id="du-names">${names.map((n) => `<option value="${escA(n)}">`).join("")}</datalist>
       <div class="du-colors">${COLORS.map((c) => `<span class="du-color" data-c="${c}" style="background:${c}"></span>`).join("")}</div>
       <div class="du-prof">
-        <div class="du-prof-t">Perfil del driver <span>(apaga las cargas que no le sirven)</span></div>
+        <div class="du-prof-t">Perfil del driver <span>(marca con ✕ las cargas que no le sirven)</span></div>
         <label>Peso máx. (lbs)<input class="du-w" inputmode="numeric"></label>
         <label>Mín. $/milla con DH<input class="du-r" inputmode="decimal" placeholder="ej. 1.80"></label>
         <label>No va a (estados)<input class="du-s" placeholder="ej. NY, NJ, FL"></label>
