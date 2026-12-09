@@ -125,6 +125,7 @@
 - Publicada en Supabase Realtime (`supabase_realtime`)
 - LiveNotificationToasts escucha INSERTs y muestra popups
 - Se reconecta automáticamente en CHANNEL_ERROR y al volver el foco a la pestaña
+- **Popups agrupados** (2026-12-09, `LiveNotificationToasts.tsx`): se ve solo el último; arriba de él, botones "+N más" (despliega todos / "Agrupar") y "Cerrar todas" cuando hay más de uno. Las informativas (status, llegada, carga asignada, email enviado) se cierran solas a los 20 s (pausa con el mouse encima); las que piden acción (`STICKY_TYPES`: WhatsApp, documento firmado, POD, nuevo driver, mantenimiento, email fallido/respuesta) quedan hasta cerrarlas. Todas siguen en la campanita.
 
 ## Tipo mismatch conocido
 - `loads.driver_id` es TEXT, `drivers.id` es UUID → en SQL usar `::text` para joins
