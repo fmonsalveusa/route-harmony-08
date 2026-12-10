@@ -78,7 +78,7 @@
       if (label && !hide) {
         hide = document.createElement("span");
         hide.className = "du-hide";
-        hide.innerHTML = EYE_OFF;
+        hide.textContent = "OCULTAR";
         hide.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); setHidden(keyOf(tab), true); }, true);
         row.appendChild(hide);
       } else if (!label && hide) hide.remove();
@@ -92,7 +92,6 @@
     renderHiddenPill();
   }
 
-  const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 6.5c3.8 0 7.2 2.1 8.8 5.5-.6 1.3-1.5 2.4-2.6 3.3l1.4 1.4c1.4-1.2 2.5-2.8 3.2-4.7C21.1 7.6 16.9 4.5 12 4.5c-1.3 0-2.5.2-3.7.6l1.7 1.7c.7-.2 1.3-.3 2-.3zM2.7 3.3 1.3 4.7l2.6 2.6C2.6 8.6 1.5 10.2.8 12c1.7 4.4 5.9 7.5 11.2 7.5 1.5 0 3-.3 4.3-.8l3.4 3.4 1.4-1.4L2.7 3.3zm7.5 7.5 3 3c-.4.2-.8.3-1.2.3-1.4 0-2.5-1.1-2.5-2.5 0-.3.1-.6.2-.8h.5zM12 17.5c-3.8 0-7.2-2.1-8.8-5.5.6-1.3 1.4-2.3 2.4-3.2l2 2c-.2.5-.3 1.1-.3 1.7 0 2.5 2 4.5 4.5 4.5.6 0 1.2-.1 1.7-.3l1 1c-.8.2-1.6.3-2.5.3z"/></svg>';
 
   function setHidden(key, hidden) {
     if (!key || !labels[key]) return;

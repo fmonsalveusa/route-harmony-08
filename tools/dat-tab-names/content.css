@@ -261,9 +261,8 @@ dat-result-row.du-fit-good > .row-cells { box-shadow: inset 4px 0 0 #188038; }
 
 /* Ocultar la pestaña del driver que ya tiene carga */
 [role="tab"].du-tab-hidden { display: none !important; }
-.du-hide { display: inline-flex; vertical-align: top; margin-left: 4px; width: 14px; height: 14px; color: #8a94a6; cursor: pointer; border-radius: 3px; }
-.du-hide:hover { color: #1f1f1f; background: rgba(0,0,0,.08); }
-.du-hide svg { width: 14px; height: 14px; }
+.du-hide { display: inline-block; vertical-align: top; margin-left: 5px; height: 13px; padding: 0 5px; border: 1px solid #c4c7c5; border-radius: 7px; background: #fff; color: #444746; font: 700 9px/11px system-ui, sans-serif; letter-spacing: .3px; cursor: pointer; }
+.du-hide:hover { background: #1f1f1f; border-color: #1f1f1f; color: #fff; }
 .du-hidden-tabs {
   margin-left: auto; align-self: center; flex-shrink: 0;
   height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid #c4c7c5;
