@@ -1079,7 +1079,7 @@ const Tracking = () => {
                 <div>
                   <p className="text-xs text-muted-foreground">Load #</p>
                   <p className="text-lg font-bold text-primary">{load.reference_number}</p>
-                  <TrackingLinkButton load={load} className="mt-1" />
+                  <TrackingLinkButton load={load} className="mt-1 whitespace-nowrap uppercase" />
                 </div>
                 <div className="text-center">
                   <p className="text-xs text-muted-foreground">Broker</p>
@@ -2263,7 +2263,7 @@ const Tracking = () => {
                 Load Details — {selectedLoad.reference_number}
               </CardTitle>
               <div className="flex items-center gap-2">
-                <TrackingLinkButton load={selectedLoad} />
+                <TrackingLinkButton load={selectedLoad} className="whitespace-nowrap uppercase" />
                 <StatusBadge status={selectedLoad.status} />
               </div>
             </div>
