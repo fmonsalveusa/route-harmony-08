@@ -235,6 +235,12 @@ El número de la operación **(980) 766-8815** está en **coexistencia**: sigue 
   - Pasa a persona solo si lo pide, reclama, quiere negociar o ya trabaja con nosotros (elegir "Leasing (nuestro MC#)" NO es ser cliente).
 - Estado de Whapi en la página WhatsApp: "conectado" solo si `/health` = AUTH o se pueden leer grupos (≥1). Si está desconectado, botón **"Mostrar QR"** (action `qr` de `whatsapp-groups`).
 
+## Link de tracking para el broker (2026-12-09)
+
+- Botón **"Tracking link"** (`src/components/TrackingLinkButton.tsx`): en el detalle de la carga (al lado de Copy) y en Tracking (tarjeta "Load Details"). Solo con driver asignado y carga activa (dispatched → on_site_delivery). Copia `https://www.dispatch-up.com/track/<token>`; el token (`loads.tracking_token`, aleatorio, único) se crea la primera vez y después es siempre el mismo.
+- Página pública **`/track/:token`** (`src/pages/PublicTracking.tsx`, en inglés, sin login, se refresca cada minuto): carga #, carrier + MC#, **driver y teléfono** (Fran lo pidió), status, millas y ETA a la próxima parada, y el **mismo mapa que el detalle de la carga** (P verde / D roja, ruta azul, badge GPS Active/Last Location; popup del camión con GPS Live/Last Known/ELD, driver, millas, ETA on time/late vs. la cita) **sin velocidad**. No muestra rate ni la "E" de millas vacías. Al entregar: "Delivered" y ya no muestra ubicación ni driver.
+- Datos por Edge Function **`load-tracking`** (verify_jwt false, `?t=` o body `{t}`; service role). La ruta sale de la tabla **`load_routes`** (`geometry`), NO de `loads` (no existe `loads.route_geometry`: eso rompía el link).
+
 ## App móvil (driver e investor) — estilo Material 3 / Google
 
 Hecho el 2026-11-20 (solo diseño, sin tocar lógica de GPS, fotos, escáner ni firmas):
