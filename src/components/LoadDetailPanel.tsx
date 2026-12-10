@@ -1695,7 +1695,7 @@ export const LoadDetailPanel = ({ load, drivers, trucks, dispatchers, companies,
           <div className="px-4 py-3 rounded-3xl bg-white dark:bg-card border border-[#e3e3e3] dark:border-border text-sm">
             <h5 className="text-[15px] font-medium text-[#1f1f1f] dark:text-foreground mb-2 flex items-center gap-1.5">
               <Navigation className="h-4 w-4 text-[#0b57d0] dark:text-blue-300" /> Ruta y Paradas
-              <TrackingLinkButton load={load} className="ml-auto" />
+              <TrackingLinkButton load={load} className="ml-auto whitespace-nowrap uppercase" />
             </h5>
             {resolvedStops.length > 0 ? (
               <div className="space-y-3">
