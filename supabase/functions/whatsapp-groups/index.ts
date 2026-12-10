@@ -193,7 +193,7 @@ Deno.serve(async (req) => {
         if (!message) return json({ error: "El mensaje de bienvenida está vacío. Escríbelo en WhatsApp → Automatizaciones" }, 400);
         await sendTextLogged(supabase, {
           tenantId: contact.tenant_id, templateKey: "group_welcome", recipientType: "lead",
-          recipientName: name, groupId: contact.whatsapp_group_id, message, reference: "CRM · Bienvenida",
+          recipientName: name, groupId: contact.whatsapp_group_id, message, reference: "CRM · Bienvenida", noLinkPreview: true,
         });
         const meeting = (contact.meeting ?? {}) as { sent?: Record<string, string> };
         const sentAt = new Date().toISOString();
@@ -226,7 +226,7 @@ Deno.serve(async (req) => {
       const message = await renderMessage(supabase, contact.tenant_id, step.key, { nombre: name.split(/\s+/)[0] ?? "", cliente: name });
       await sendTextLogged(supabase, {
         tenantId: contact.tenant_id, templateKey: step.key, recipientType: "lead",
-        recipientName: name, groupId: contact.whatsapp_group_id, message, reference: `CRM · ${step.label}`,
+        recipientName: name, groupId: contact.whatsapp_group_id, message, reference: `CRM · ${step.label}`, noLinkPreview: true,
       });
 
       const meeting = (contact.meeting ?? {}) as { checks?: Record<string, boolean>; sent?: Record<string, string> };

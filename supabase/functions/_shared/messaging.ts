@@ -84,9 +84,10 @@ async function notifyAccountError(supabase: any, tenantId: string | null, error:
 }
 
 /** Envía texto y lo registra en el historial. Lanza el error si falla. */
-export async function sendTextLogged(supabase: any, log: MessageLog & { groupId: string; message: string }) {
+// noLinkPreview: sin la tarjeta del link (WhatsApp angosta la burbuja al ancho de la vista previa)
+export async function sendTextLogged(supabase: any, log: MessageLog & { groupId: string; message: string; noLinkPreview?: boolean }) {
   try {
-    await sendWhapiText(log.groupId, log.message);
+    await sendWhapiText(log.groupId, log.message, { noLinkPreview: !!log.noLinkPreview });
     await logMessage(supabase, log, "sent");
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
