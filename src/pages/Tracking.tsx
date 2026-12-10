@@ -1079,6 +1079,7 @@ const Tracking = () => {
                 <div>
                   <p className="text-xs text-muted-foreground">Load #</p>
                   <p className="text-lg font-bold text-primary">{load.reference_number}</p>
+                  <TrackingLinkButton load={load} className="mt-1" />
                 </div>
                 <div className="text-center">
                   <p className="text-xs text-muted-foreground">Broker</p>
