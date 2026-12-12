@@ -276,3 +276,24 @@ dat-result-row.du-fit-good > .row-cells { box-shadow: inset 4px 0 0 #188038; }
 .du-hid-txt { flex: 1; min-width: 0; font-size: 12px; line-height: 15px; overflow: hidden; }
 .du-hid-txt small { color: #6b7280; white-space: nowrap; }
 .du-hid-item button { flex: none; }
+
+/* Next Plan (next-plan.js) */
+.du-np {
+  margin-left: auto; align-self: center; flex-shrink: 0; height: 32px; padding: 0 12px;
+  border: 1px solid #0b57d0; border-radius: 16px; background: #fff; color: #0b57d0;
+  font: 600 12px/1 system-ui, sans-serif; cursor: pointer; white-space: nowrap;
+}
+.du-np:hover { background: #e8f0fe; }
+.du-np ~ .du-hidden-tabs, .du-np ~ .du-mkt-status, .du-np ~ .du-cfg { margin-left: 8px; }
+.du-np-pop { width: 340px; }
+.du-np-hint { margin: 2px 0 6px; color: #5f6368; font-size: 11.5px; }
+.du-np-list { max-height: min(60vh, 520px); overflow-y: auto; }
+.du-np-sep { margin: 8px 0 2px; color: #5f6368; font-size: 11px; font-weight: 600; }
+.du-np-old { color: #b3261e; }
+.du-np-empty { margin: 8px 0; color: #5f6368; }
+.du-np-pop button.du-np-go { background: #0b57d0; border-color: #0b57d0; color: #fff; }
+.du-np-toast {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 2147483647; max-width: 520px;
+  padding: 12px 18px; border-radius: 10px; background: #1f1f1f; color: #fff; font: 500 14px/1.4 system-ui, sans-serif;
+}
+.du-np-toast.du-np-bad { background: #8c1d18; }

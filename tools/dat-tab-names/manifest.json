@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dispatch Up – Dispatcher Tools",
-  "version": "1.18.2",
+  "version": "1.19.0",
   "description": "Herramientas de Dispatch Up para despachadores: driver por pestaña, rating del broker, mercado del destino y email al broker.",
   "permissions": [
     "storage",
@@ -30,6 +30,7 @@
       ],
       "js": [
         "content.js",
+        "next-plan.js",
         "driver-fit.js",
         "rts-chip.js",
         "market-chip.js",

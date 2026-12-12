@@ -46,7 +46,38 @@
     if (changed) save();
   }
 
+  // Búsquedas que llenó next-plan.js: al darle a SEARCH cambia la ciudad de la pestaña y la etiqueta
+  // del driver se queda en ELLA. Las demás conservan la suya aunque ahora compartan ciudad (#2, #3…).
+  const pendingTabs = new Map(); // tab → { name, color, from: clave al llenar, owners: [[tab, label]] }
+  function applyPending() {
+    for (const [tab, p] of pendingTabs) {
+      if (!tab.isConnected) { pendingTabs.delete(tab); continue; }
+      const key = keyOf(tab);
+      if (!key || key === p.from) continue;
+      pendingTabs.delete(tab);
+      const owners = p.owners.filter(([t]) => t !== tab && t.isConnected);
+      for (const [, , old] of p.owners) delete labels[old];
+      const list = tabs();
+      for (const [t, label] of owners) { const k = keyOf(t); if (k) labels[k] = { ...label, index: list.indexOf(t) }; }
+      labels[key] = { name: p.name, color: p.color, index: list.indexOf(tab) };
+      save();
+    }
+  }
+  globalThis.duTabs = {
+    tabs, textOf,
+    labelOf: (tab) => labels[keyOf(tab)],
+    show: (tab) => { const k = keyOf(tab); if (labels[k]?.hidden) setHidden(k, false); },
+    isPending: (tab) => pendingTabs.has(tab),
+    setPending: (tab, name) => {
+      const from = keyOf(tab);
+      const color = labels[from]?.color || COLORS.find((c) => !Object.values(labels).some((l) => l.color === c)) || COLORS[Object.keys(labels).length % COLORS.length];
+      const owners = tabs().map((t) => [t, labels[keyOf(t)], keyOf(t)]).filter(([, l]) => l);
+      pendingTabs.set(tab, { name, color, from, owners });
+    },
+  };
+
   function render() {
+    applyPending();
     migrate();
     tabs().forEach((tab) => {
       const key = keyOf(tab);
