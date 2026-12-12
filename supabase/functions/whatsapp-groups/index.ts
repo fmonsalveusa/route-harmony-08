@@ -113,7 +113,7 @@ Deno.serve(async (req) => {
     // Mensaje masivo a los grupos elegidos, con imagen o archivo opcional
     if (action === "broadcast") {
       const { group_ids, message, media_url, media_type, filename } = body;
-      const groups = ((group_ids ?? []) as { id: string; name?: string; person?: string }[])
+      const groups = ((group_ids ?? []) as { id: string; name?: string; person?: string; vars?: Record<string, string> }[])
         .filter((g) => String(g.id).endsWith("@g.us")); // solo grupos
       if (groups.length === 0) return json({ error: "Elige al menos un grupo" }, 400);
       if (!message?.trim() && !media_url) return json({ error: "Escribe un mensaje o adjunta un archivo" }, 400);
@@ -124,9 +124,9 @@ Deno.serve(async (req) => {
 
       const results: { id: string; name?: string; ok: boolean; error?: string }[] = [];
       for (const g of groups) {
-        // {driver} y {nombre} se reemplazan con el dueño de cada grupo
+        // Las variables ({nombre}, {camion}, {carga}...) se reemplazan con los datos del dueño de cada grupo
         const persona = (g.person ?? "").trim();
-        const body = renderTemplate(text, { driver: persona, nombre: persona.split(/\s+/)[0] ?? "" });
+        const body = renderTemplate(text, { driver: persona, nombre: persona.split(/\s+/)[0] ?? "", ...(g.vars ?? {}) });
         const log = {
           tenantId, templateKey: "broadcast", recipientType: "broadcast",
           recipientName: g.name ?? null, groupId: g.id, message: body, reference: media_url ? "Con archivo" : null,

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Send, Loader2, Search, Paperclip, X, Image as ImageIcon, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -6,6 +7,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { supabase } from '@/integrations/supabase/client';
 import { compressImage } from '@/lib/imageCompression';
+import { BROADCAST_KEYS, BROADCAST_VARIABLES, fetchBroadcastVars, usedVariables, type BroadcastVars } from '@/lib/broadcastVars';
+import { renderTemplate } from '../../../supabase/functions/_shared/templateDefaults';
 import { toast } from 'sonner';
 import type { WhatsAppGroup } from '@/components/WhatsAppGroupSelect';
 
@@ -23,6 +26,8 @@ export function BroadcastPanel({ groups, assigned }: { groups: WhatsAppGroup[] |
   const [sending, setSending] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const { data: varsByGroup, refetch: refetchVars } = useQuery({ queryKey: ['broadcast-vars'], queryFn: fetchBroadcastVars });
 
   // Por defecto solo los grupos asignados en la pestaña Grupos (activos)
   const list = useMemo<AssignedGroup[]>(() => {
@@ -40,6 +45,36 @@ export function BroadcastPanel({ groups, assigned }: { groups: WhatsAppGroup[] |
     () => list.filter(g => !search || g.name.toLowerCase().includes(search.toLowerCase())),
     [list, search],
   );
+
+  const used = useMemo(() => usedVariables(message), [message]);
+  const unknownVars = used.filter(k => !BROADCAST_KEYS.has(k));
+  const missingIn = (g: AssignedGroup, data?: Map<string, BroadcastVars>) =>
+    used.filter(k => BROADCAST_KEYS.has(k) && !data?.get(g.id)?.[k]);
+  const chosenGroups = list.filter(g => selected.has(g.id));
+  // Grupos elegidos a los que les falta algún dato del mensaje
+  const incomplete = varsByGroup
+    ? chosenGroups.map(g => ({ g, missing: missingIn(g, varsByGroup) })).filter(x => x.missing.length > 0)
+    : [];
+  const sample = chosenGroups.find(g => !incomplete.some(x => x.g.id === g.id)) ?? chosenGroups[0]
+    ?? list.find(g => varsByGroup && missingIn(g, varsByGroup).length === 0);
+
+  const insertVariable = (key: string) => {
+    const token = `{${key}}`;
+    const el = textRef.current;
+    const start = el?.selectionStart ?? message.length;
+    const end = el?.selectionEnd ?? message.length;
+    setMessage(message.slice(0, start) + token + message.slice(end));
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + token.length, start + token.length);
+    });
+  };
+
+  const removeIncomplete = () => setSelected(prev => {
+    const next = new Set(prev);
+    incomplete.forEach(x => next.delete(x.g.id));
+    return next;
+  });
 
   const toggle = (id: string) => {
     setSelected(prev => {
@@ -77,6 +112,19 @@ export function BroadcastPanel({ groups, assigned }: { groups: WhatsAppGroup[] |
     const chosen = list.filter(g => selected.has(g.id));
     if (chosen.length === 0) { toast.error('Elige al menos un grupo'); return; }
     if (!message.trim() && !file) { toast.error('Escribe un mensaje o adjunta un archivo'); return; }
+    if (unknownVars.length > 0) { toast.error(`Esta variable no existe: ${unknownVars.map(k => `{${k}}`).join(', ')}`); return; }
+    // Datos frescos: la carga pudo cambiar con la página abierta
+    let data: Map<string, BroadcastVars> | undefined;
+    if (used.length > 0) {
+      const res = await refetchVars();
+      data = res.error ? undefined : res.data;
+      if (!data) { toast.error('No se pudieron cargar los datos de las variables'); return; }
+      const bad = chosen.filter(g => missingIn(g, data).length > 0);
+      if (bad.length > 0) {
+        toast.error(`A ${bad.length} grupo(s) les falta un dato del mensaje`, { description: bad.slice(0, 5).map(g => g.name).join(', ') });
+        return;
+      }
+    }
     const withFile = file ? ` con ${file.type.startsWith('image/') ? 'la imagen' : 'el archivo'} adjunto` : '';
     if (!window.confirm(`Se enviará el mensaje${withFile} a ${chosen.length} grupo(s). ¿Continuar?`)) return;
 
@@ -99,26 +147,26 @@ export function BroadcastPanel({ groups, assigned }: { groups: WhatsAppGroup[] |
         mediaType = isImage ? 'image' : 'document';
       }
 
-      const { data, error } = await supabase.functions.invoke('whatsapp-groups', {
+      const { data: result, error } = await supabase.functions.invoke('whatsapp-groups', {
         body: {
           action: 'broadcast',
-          group_ids: chosen.map(g => ({ id: g.id, name: g.name, person: g.person })),
+          group_ids: chosen.map(g => ({ id: g.id, name: g.name, person: g.person, vars: data?.get(g.id) })),
           message,
           media_url: mediaUrl,
           media_type: mediaType,
           filename: file?.name,
         },
       });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
+      if (error || result?.error) throw new Error(result?.error || error?.message);
 
-      const failed = (data.failed ?? []) as { name?: string; error: string }[];
+      const failed = (result.failed ?? []) as { name?: string; error: string }[];
       if (failed.length === 0) {
-        toast.success(`Enviado a ${data.sent} grupo(s)`);
+        toast.success(`Enviado a ${result.sent} grupo(s)`);
         setMessage('');
         setSelected(new Set());
         clearFile();
       } else {
-        toast.warning(`Enviado a ${data.sent}, falló en ${failed.length}`, {
+        toast.warning(`Enviado a ${result.sent}, falló en ${failed.length}`, {
           description: failed.slice(0, 3).map(f => f.name || f.error).join(', '),
         });
       }
@@ -133,16 +181,61 @@ export function BroadcastPanel({ groups, assigned }: { groups: WhatsAppGroup[] |
     <div className="space-y-4">
       <div className="space-y-2">
         <Textarea
+          ref={textRef}
           value={message}
           onChange={e => setMessage(e.target.value)}
           placeholder="Escribe aquí el mensaje que quieres enviar a los grupos..."
           className="min-h-28 text-sm"
         />
 
-        <p className="text-[11px] text-muted-foreground">
-          Puedes usar <code className="font-mono">{'{driver}'}</code> para el nombre completo del dueño del grupo,
-          y <code className="font-mono">{'{nombre}'}</code> para su primer nombre. Ej: "Buen día {'{nombre}'}, ...".
-        </p>
+        <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
+          <p className="text-[11px] text-muted-foreground">
+            Haz clic en una variable para ponerla donde está el cursor. Cada grupo recibe sus propios datos.
+          </p>
+          {BROADCAST_VARIABLES.map(s => (
+            <div key={s.section} className="flex flex-wrap items-center gap-1.5">
+              <span className="w-24 text-[11px] font-medium text-muted-foreground">{s.section}</span>
+              {s.items.map(v => (
+                <button
+                  key={v.key}
+                  type="button"
+                  onClick={() => insertVariable(v.key)}
+                  title={`${v.description} · {${v.key}}`}
+                  className="px-2 py-0.5 rounded-full border bg-background text-[11px] text-primary hover:bg-primary/10"
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        {unknownVars.length > 0 && (
+          <p className="text-[11px] text-red-600">Esta variable no existe: {unknownVars.map(k => `{${k}}`).join(', ')}</p>
+        )}
+
+        {incomplete.length > 0 && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-medium">A {incomplete.length} grupo(s) les falta un dato del mensaje:</p>
+              <button type="button" onClick={removeIncomplete} className="underline flex-shrink-0">Quitarlos de la selección</button>
+            </div>
+            <ul className="mt-1 max-h-24 overflow-y-auto">
+              {incomplete.map(x => (
+                <li key={x.g.id}>{x.g.name}: {x.missing.map(k => BROADCAST_KEYS.get(k)).join(', ')}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {used.length > 0 && sample && varsByGroup && (
+          <div className="rounded-md bg-[#dcf8c6] dark:bg-green-950/40 px-3 py-2 text-sm whitespace-pre-wrap text-foreground">
+            <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Vista previa · {sample.name}</p>
+            {renderTemplate(message, Object.fromEntries(
+              Object.entries(varsByGroup.get(sample.id) ?? {}).map(([k, v]) => [k, v || null]),
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => fileRef.current?.click()} disabled={sending}>
