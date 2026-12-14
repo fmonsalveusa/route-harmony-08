@@ -236,6 +236,15 @@ El número de la operación **(980) 766-8815** está en **coexistencia**: sigue 
   - Pasa a persona solo si lo pide, reclama, quiere negociar o ya trabaja con nosotros (elegir "Leasing (nuestro MC#)" NO es ser cliente).
 - Estado de Whapi en la página WhatsApp: "conectado" solo si `/health` = AUTH o se pueden leer grupos (≥1). Si está desconectado, botón **"Mostrar QR"** (action `qr` de `whatsapp-groups`).
 
+## Mensaje masivo de WhatsApp: variables (2026-12-12)
+
+Página WhatsApp → pestaña "Mensaje masivo" (`src/components/whatsapp/BroadcastPanel.tsx`): botones de variables debajo del texto (se insertan donde está el cursor); cada grupo recibe los datos de su dueño. Sale por Whapi a grupos (`whatsapp-groups`, action `broadcast`).
+- Lista y datos en `src/lib/broadcastVars.ts` (`BROADCAST_VARIABLES`, `fetchBroadcastVars`). **Agregar una variable = ponerla en las dos partes de ese archivo**; no hay que redesplegar la función (recibe `vars` por grupo ya calculadas).
+- Persona: `{saludo}` (según hora del Este) `{nombre}` `{driver}` (nombre completo) `{telefono}` `{email}` `{dispatcher}` · Camión: `{camion}` `{tipo_camion}` `{marca}` `{placa}` · Carga actual: `{carga}` `{origen}` `{destino}` `{fecha_entrega}` (si tiene varias activas, la de status más avanzado) · Vencimientos: `{vence_licencia}` `{vence_medical}` `{vence_seguro}` `{vence_registro}` `{vence_inspeccion}`.
+- Investors y dispatchers solo tienen las de Persona (sin `{dispatcher}`); el resto es solo para drivers.
+- Vista previa con datos reales de un grupo elegido. Si a un grupo le falta un dato usado en el mensaje, o la variable no existe, NO deja enviar (botón "Quitarlos de la selección"). Al enviar se vuelven a leer los datos.
+- Son solo del mensaje masivo: las variables de los avisos automáticos están en `supabase/functions/_shared/templateDefaults.ts`.
+
 ## Link de tracking para el broker (2026-12-09)
 
 - Botón **"Tracking link"** (`src/components/TrackingLinkButton.tsx`): en el detalle de la carga (al lado de Copy) y en Tracking (tarjeta "Load Details"). Solo con driver asignado y carga activa (dispatched → on_site_delivery). Copia `https://www.dispatch-up.com/track/<token>`; el token (`loads.tracking_token`, aleatorio, único) se crea la primera vez y después es siempre el mismo.
