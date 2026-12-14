@@ -1704,9 +1704,9 @@ const Tracking = () => {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 pt-0.5 text-[13px] text-[#444746] dark:text-muted-foreground">
                       {isCompanyDriver && truck?.vin && (
                         <span className="flex items-center gap-0.5">
-                          VIN {truck.vin}
+                          VIN: {truck.vin}
                           <button
-                            onClick={(e) => copyField(driver.id, 'vin', truck.vin!, e)}
+                            onClick={(e) => copyField(driver.id, 'vin', `VIN: ${truck.vin}`, e)}
                             className="shrink-0 p-0.5 rounded hover:text-foreground hover:bg-muted transition-colors"
                             title="Copiar VIN"
                           >
