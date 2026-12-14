@@ -112,6 +112,16 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
   const [statusFilter, setStatusFilter] = useState('pending');
   const [editPayment, setEditPayment] = useState<DbPayment | null>(null);
   const [deletePaymentId, setDeletePaymentId] = useState<string | null>(null);
+  // Pagos de dispatcher: se pregunta antes de mandar el recibo al grupo de WhatsApp
+  const [receiptAsk, setReceiptAsk] = useState<{ name: string; amount: number; resolve: (send: boolean) => void } | null>(null);
+  const confirmReceiptSend = (p: DbPayment, amount: number): Promise<boolean> => {
+    if (p.recipient_type !== 'dispatcher') return Promise.resolve(true);
+    return new Promise(resolve => setReceiptAsk({ name: p.recipient_name, amount, resolve }));
+  };
+  const answerReceiptAsk = (send: boolean) => {
+    receiptAsk?.resolve(send);
+    setReceiptAsk(null);
+  };
   
   const [adjMap, setAdjMap] = useState<Record<string, number>>({});
   const [adjRefresh, setAdjRefresh] = useState(0);
@@ -305,13 +315,14 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
     else toast({ title: 'No se pudo enviar el recibo por WhatsApp', variant: 'destructive' });
   };
 
-  // Al pasar un pago a Paid se envía el recibo al grupo de WhatsApp del beneficiario
+  // Al pasar un pago a Paid se envía el recibo al grupo de WhatsApp del beneficiario (dispatchers: pregunta antes)
   const handleStatusChange = async (p: DbPayment, status: string) => {
     const ok = await updatePaymentStatus(p.id, status);
     if (!ok || status !== 'paid' || p.status === 'paid') return;
+    const amount = Number(p.amount) + (adjMap[p.id] || 0);
+    if (!(await confirmReceiptSend(p, amount))) return;
     const today = new Date().toISOString().split('T')[0];
     const receipt = await handleGenerateReceipt({ ...p, status: 'paid', payment_date: today }, { save: false });
-    const amount = Number(p.amount) + (adjMap[p.id] || 0);
     notifyReceiptResult(await sendReceiptWhatsApp({
       recipientType: p.recipient_type,
       recipientId: p.recipient_id,
@@ -345,7 +356,7 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
       }));
       const receipt = await generateBatchPaymentReceipt(selectedPayments[0].recipient_name, selectedPayments[0].recipient_type, items);
       toast({ title: `${selectedPayments.length} payment(s) marked as paid`, description: 'Batch receipt generated.' });
-      notifyReceiptResult(await sendReceiptWhatsApp({
+      if (await confirmReceiptSend(selectedPayments[0], selectedTotal)) notifyReceiptResult(await sendReceiptWhatsApp({
         recipientType: selectedPayments[0].recipient_type,
         recipientId: selectedPayments[0].recipient_id,
         recipientName: selectedPayments[0].recipient_name,
@@ -620,6 +631,21 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
       {editPayment && (
         <PaymentEditDialog payment={editPayment} open={!!editPayment} onOpenChange={(o) => { if (!o) { setEditPayment(null); setAdjRefresh(r => r + 1); void refetch(); } }} />
       )}
+
+      <Dialog open={!!receiptAsk} onOpenChange={(o) => { if (!o) answerReceiptAsk(false); }}>
+        <DialogContent className="rounded-[28px] border-0 bg-[#f8fafd] dark:bg-background">
+          <DialogHeader>
+            <DialogTitle className="text-[22px] leading-7 font-normal text-[#1f1f1f] dark:text-foreground">¿Enviar el recibo al grupo de WhatsApp?</DialogTitle>
+            <DialogDescription>
+              El pago de {receiptAsk?.name} por ${(receiptAsk?.amount ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ya quedó como Paid.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button className="h-10 rounded-full px-5 text-[#0b57d0] hover:text-[#0b57d0] hover:bg-[#e8f0fe] dark:text-blue-300 font-medium" variant="ghost" onClick={() => answerReceiptAsk(false)}>No enviar</Button>
+            <Button className="h-10 rounded-full px-6 bg-[#0b57d0] hover:bg-[#0842a0] text-white font-medium" onClick={() => answerReceiptAsk(true)}>Enviar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!deletePaymentId} onOpenChange={(o) => { if (!o) setDeletePaymentId(null); }}>
         <DialogContent className="rounded-[28px] border-0 bg-[#f8fafd] dark:bg-background [&_label]:text-xs [&_label]:font-medium [&_label]:text-[#444746] dark:[&_label]:text-muted-foreground [&_input]:rounded-lg [&_input]:shadow-none [&_input]:bg-white dark:[&_input]:bg-card [&_input]:border-[#c4c7c5] dark:[&_input]:border-border [&_input:focus-visible]:ring-1 [&_input:focus-visible]:ring-[#0b57d0] [&_input:focus-visible]:border-[#0b57d0] [&_button[role=combobox]]:rounded-lg [&_button[role=combobox]]:shadow-none [&_button[role=combobox]]:bg-white dark:[&_button[role=combobox]]:bg-card [&_button[role=combobox]]:border-[#c4c7c5] dark:[&_button[role=combobox]]:border-border [&_textarea]:rounded-lg [&_textarea]:shadow-none [&_textarea]:bg-white dark:[&_textarea]:bg-card [&_textarea]:border-[#c4c7c5]">
