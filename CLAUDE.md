@@ -255,6 +255,7 @@ Página WhatsApp → pestaña "Mensaje masivo" (`src/components/whatsapp/Broadca
 
 Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/components/tracking/TrackHistory.tsx`): opcional; se elige driver y lapso (Hoy, Ayer, 7 días, 30 días o "Elegir" con fecha y hora del Este) y se dibuja en morado por dónde pasó; mientras se ve, el mapa muestra solo a ese driver. Mouse encima = hora y mph; punto ámbar = detenido 15+ min; punteado = sin señal de GPS.
 - Tabla `driver_location_history`, la llena el trigger `driver_location_log_history` sobre `driver_locations` (app y ELD): mín. 25 s y 150 m desde el punto anterior; parado no guarda. Solo la lee el staff. Se borra a los 30 días (cron `driver-history-cleanup`). No hay datos antes del 2026-12-15.
+- También en el mapa del **detalle de la carga** (mismo botón): driver fijo y lapso "Esta carga" por defecto (`loadHistoryRange`: día del pickup → entrega, o ahora si sigue activa).
 - Se lee con el RPC `driver_location_trail(p_driver, p_from, p_to)`, que reduce puntos en rangos largos. El link del broker NO muestra el historial.
 
 ## App móvil (driver e investor) — estilo Material 3 / Google

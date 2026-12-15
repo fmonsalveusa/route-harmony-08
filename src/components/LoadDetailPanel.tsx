@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { TrackHistoryPanel, drawTrail, loadHistoryRange, type Trail } from '@/components/tracking/TrackHistory';
 import { TrackingLinkButton } from '@/components/TrackingLinkButton';
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
@@ -1346,6 +1347,14 @@ export const LoadDetailPanel = ({ load, drivers, trucks, dispatchers, companies,
     })();
   }, [effectiveRouteGeometry, mapReady]);
 
+  // Historial de recorrido (opcional, botón "Historial" del mapa)
+  const [trail, setTrail] = useState<Trail | null>(null);
+  const historyRange = loadHistoryRange(load, dbStops as any);
+  useEffect(() => {
+    if (!trail || !mapReady || !mapInstanceRef.current) return;
+    return drawTrail(mapInstanceRef.current, trail);
+  }, [trail, mapReady]);
+
   useEffect(() => {
     if (!load.driver_id || !mapInstanceRef.current || !mapReady) return;
 
@@ -1785,6 +1794,16 @@ export const LoadDetailPanel = ({ load, drivers, trucks, dispatchers, companies,
         {/* Map */}
         <div className="rounded-3xl overflow-hidden border border-[#e3e3e3] dark:border-border bg-white dark:bg-card relative" style={{ height: 640, zIndex: 0 }}>
           <div ref={mapRef} style={{ height: '100%', zIndex: 0 }} />
+          {load.driver_id && (
+            <TrackHistoryPanel
+              key={`${load.id}-${load.driver_id}`}
+              drivers={[]}
+              focusedDriverId={load.driver_id}
+              trail={trail}
+              onTrail={setTrail}
+              loadRange={historyRange}
+            />
+          )}
           {gpsStatus !== 'none' && (
             <div className="absolute top-2 right-2 z-[1000] pointer-events-none">
               {gpsStatus === 'active' ? (

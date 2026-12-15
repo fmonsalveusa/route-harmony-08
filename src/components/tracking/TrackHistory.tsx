@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleMarker, Polyline, Tooltip, useMap } from 'react-leaflet';
+import { useEffect, useRef, useState } from 'react';
+import L from 'leaflet';
+import { useMap } from 'react-leaflet';
 import { History, Loader2, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -72,7 +73,7 @@ const fmtDur = (ms: number) => {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim();
 };
 
-type Preset = 'today' | 'yesterday' | '7d' | '30d' | 'custom';
+type Preset = 'load' | 'today' | 'yesterday' | '7d' | '30d' | 'custom';
 const PRESETS: { id: Preset; label: string }[] = [
   { id: 'today', label: 'Hoy' }, { id: 'yesterday', label: 'Ayer' }, { id: '7d', label: '7 días' },
   { id: '30d', label: '30 días' }, { id: 'custom', label: 'Elegir' },
@@ -84,18 +85,24 @@ interface PanelProps {
   focusedDriverId: string | null;
   trail: Trail | null;
   onTrail: (t: Trail | null) => void;
+  /** Detalle de la carga: driver fijo y botón "Esta carga" con su lapso */
+  loadRange?: { from: number; to: number } | null;
 }
 
-export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail }: PanelProps) {
+export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, loadRange }: PanelProps) {
   const [open, setOpen] = useState(false);
   const [driverId, setDriverId] = useState('');
-  const [preset, setPreset] = useState<Preset>('today');
+  const [preset, setPreset] = useState<Preset>(loadRange ? 'load' : 'today');
   const [from, setFrom] = useState(() => `${etDate(Date.now())}T00:00`);
   const [to, setTo] = useState(() => `${etDate(Date.now())}T23:59`);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const onTrailRef = useRef(onTrail);
   onTrailRef.current = onTrail;
+
+  const forLoad = loadRange !== undefined;
+  const loadFrom = loadRange?.from, loadTo = !loadRange ? undefined : loadRange.to > Date.now() ? 'live' : loadRange.to; // 'live': no recargar (ni mover el mapa) en cada render
+  const presets = loadRange ? [{ id: 'load' as Preset, label: 'Esta carga' }, ...PRESETS] : PRESETS;
 
   useEffect(() => { if (focusedDriverId) setDriverId(focusedDriverId); }, [focusedDriverId]);
 
@@ -106,7 +113,12 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail }: 
     const now = Date.now();
     const midnight = etToMs(`${etDate(now)}T00:00`);
     let start = midnight, end = now + 60_000;
-    if (preset === 'yesterday') { start = etToMs(`${etDate(midnight - DAY / 2)}T00:00`); end = midnight; }
+    if (preset === 'load') {
+      if (!loadRange) { setLoading(false); return; }
+      start = loadRange.from;
+      end = loadRange.to;
+      if (start >= end) { setLoading(false); setError('Esta carga todavía no ha empezado.'); return; }
+    } else if (preset === 'yesterday') { start = etToMs(`${etDate(midnight - DAY / 2)}T00:00`); end = midnight; }
     else if (preset === '7d') start = now - 7 * DAY;
     else if (preset === '30d') start = now - HISTORY_DAYS * DAY;
     else if (preset === 'custom') {
@@ -130,7 +142,8 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail }: 
       onTrailRef.current(buildTrail(driverId, points));
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [open, driverId, preset, from, to]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, driverId, preset, from, to, loadFrom, loadTo]);
 
   const minDay = `${etDate(Date.now() - HISTORY_DAYS * DAY)}T00:00`;
   const maxDay = `${etDate(Date.now())}T23:59`;
@@ -159,12 +172,12 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail }: 
           <X className="h-4 w-4" />
         </button>
       </div>
-      <select value={driverId} onChange={e => setDriverId(e.target.value)} className={input} aria-label="Driver">
+      {!forLoad && <select value={driverId} onChange={e => setDriverId(e.target.value)} className={input} aria-label="Driver">
         <option value="">Elige un driver…</option>
         {drivers.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-      </select>
+      </select>}
       <div className="flex flex-wrap gap-1">
-        {PRESETS.map(p => (
+        {presets.map(p => (
           <button
             key={p.id}
             type="button"
@@ -196,65 +209,73 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail }: 
   );
 }
 
-/** Capa del mapa: recorrido, paradas y hora/velocidad al pasar el mouse. */
+/** Dibuja el recorrido en un mapa Leaflet (Tracking y detalle de la carga). Devuelve la función que lo quita. */
+export function drawTrail(map: L.Map, trail: Trail): () => void {
+  const group = L.layerGroup().addTo(map);
+  const at = (p: { lat: number; lng: number }) => [p.lat, p.lng] as [number, number];
+
+  for (const [a, b] of trail.gaps) {
+    L.polyline([at(a), at(b)], { color: COLOR, weight: 3, opacity: 0.6, dashArray: '4 8' })
+      .bindTooltip(`Sin señal de GPS: ${fmt(a.t)} → ${fmt(b.t)}`, { sticky: true }).addTo(group);
+  }
+  // Punto que sigue al mouse con la hora y la velocidad
+  const hover = L.circleMarker([0, 0], { radius: 5, interactive: false, color: '#fff', weight: 2, fillColor: '#1f1f1f', fillOpacity: 1 })
+    .bindTooltip('', { permanent: true, direction: 'top', offset: [0, -6] });
+  for (const seg of trail.solid) {
+    L.polyline(seg.map(at), { color: COLOR, weight: 5, opacity: 0.85 })
+      .on('mousemove', (e: L.LeafletMouseEvent) => {
+        const k = Math.cos((e.latlng.lat * Math.PI) / 180);
+        let best = seg[0], bestD = Infinity;
+        for (const p of seg) {
+          const d = (p.lat - e.latlng.lat) ** 2 + ((p.lng - e.latlng.lng) * k) ** 2;
+          if (d < bestD) { bestD = d; best = p; }
+        }
+        hover.setLatLng(at(best));
+        if (!group.hasLayer(hover)) hover.addTo(group);
+        hover.setTooltipContent(`${fmt(best.t)}${best.mph != null ? ` · ${best.mph} mph` : ''}`);
+      })
+      .on('mouseout', () => { group.removeLayer(hover); })
+      .addTo(group);
+  }
+  for (const s of trail.stops) {
+    L.circleMarker(at(s), { radius: 7, color: '#fff', weight: 2, fillColor: '#f59e0b', fillOpacity: 1 })
+      .bindTooltip(`<b>Detenido ${fmtDur(s.to - s.from)}</b><br/>${fmt(s.from)} → ${fmt(s.to)}`).addTo(group);
+  }
+  const first = trail.points[0], last = trail.points[trail.points.length - 1];
+  if (first) {
+    L.circleMarker(at(first), { radius: 6, color: COLOR, weight: 3, fillColor: '#fff', fillOpacity: 1 })
+      .bindTooltip(`<b>Inicio</b><br/>${fmt(first.t)}`).addTo(group);
+    if (last !== first) {
+      L.circleMarker(at(last), { radius: 6, color: '#fff', weight: 2, fillColor: COLOR, fillOpacity: 1 })
+        .bindTooltip(`<b>Último punto</b><br/>${fmt(last.t)}`).addTo(group);
+    }
+    map.fitBounds(trail.points.map(at), { padding: [50, 50], maxZoom: 14 });
+  }
+  return () => { try { group.remove(); } catch { /* el mapa ya se cerró */ } };
+}
+
+/** Capa para los mapas de react-leaflet */
 export function TrackHistoryLayer({ trail }: { trail: Trail }) {
   const map = useMap();
-  const [hover, setHover] = useState<TrailPoint | null>(null);
+  useEffect(() => drawTrail(map, trail), [map, trail]);
+  return null;
+}
 
-  useEffect(() => {
-    setHover(null);
-    if (trail.points.length > 0) {
-      map.fitBounds(trail.points.map(p => [p.lat, p.lng] as [number, number]), { padding: [50, 50], maxZoom: 14 });
-    }
-  }, [trail, map]);
-
-  const lines = useMemo(() => trail.solid.map(s => s.map(p => [p.lat, p.lng] as [number, number])), [trail]);
-  const onMove = (seg: TrailPoint[]) => (e: any) => {
-    const k = Math.cos((e.latlng.lat * Math.PI) / 180);
-    let best = seg[0], bestD = Infinity;
-    for (const p of seg) {
-      const d = (p.lat - e.latlng.lat) ** 2 + ((p.lng - e.latlng.lng) * k) ** 2;
-      if (d < bestD) { bestD = d; best = p; }
-    }
-    setHover(best);
-  };
-  const first = trail.points[0], last = trail.points[trail.points.length - 1];
-
-  return (
-    <>
-      {trail.gaps.map(([a, b]) => (
-        <Polyline key={`g${a.t}`} positions={[[a.lat, a.lng], [b.lat, b.lng]]} pathOptions={{ color: COLOR, weight: 3, opacity: 0.6, dashArray: '4 8' }}>
-          <Tooltip sticky>Sin señal de GPS: {fmt(a.t)} → {fmt(b.t)}</Tooltip>
-        </Polyline>
-      ))}
-      {lines.map((pos, i) => (
-        <Polyline
-          key={`s${trail.solid[i][0].t}`}
-          positions={pos}
-          pathOptions={{ color: COLOR, weight: 5, opacity: 0.85 }}
-          eventHandlers={{ mousemove: onMove(trail.solid[i]), mouseout: () => setHover(null) }}
-        />
-      ))}
-      {trail.stops.map(s => (
-        <CircleMarker key={`p${s.from}`} center={[s.lat, s.lng]} radius={7} pathOptions={{ color: '#fff', weight: 2, fillColor: '#f59e0b', fillOpacity: 1 }}>
-          <Tooltip><b>Detenido {fmtDur(s.to - s.from)}</b><br />{fmt(s.from)} → {fmt(s.to)}</Tooltip>
-        </CircleMarker>
-      ))}
-      {first && (
-        <CircleMarker center={[first.lat, first.lng]} radius={6} pathOptions={{ color: COLOR, weight: 3, fillColor: '#fff', fillOpacity: 1 }}>
-          <Tooltip><b>Inicio</b><br />{fmt(first.t)}</Tooltip>
-        </CircleMarker>
-      )}
-      {last && last !== first && (
-        <CircleMarker center={[last.lat, last.lng]} radius={6} pathOptions={{ color: '#fff', weight: 2, fillColor: COLOR, fillOpacity: 1 }}>
-          <Tooltip><b>Último punto</b><br />{fmt(last.t)}</Tooltip>
-        </CircleMarker>
-      )}
-      {hover && (
-        <CircleMarker key={hover.t} center={[hover.lat, hover.lng]} radius={5} interactive={false} pathOptions={{ color: '#fff', weight: 2, fillColor: '#1f1f1f', fillOpacity: 1 }}>
-          <Tooltip permanent direction="top" offset={[0, -6]}>{fmt(hover.t)}{hover.mph != null && ` · ${hover.mph} mph`}</Tooltip>
-        </CircleMarker>
-      )}
-    </>
-  );
+/** Lapso de una carga: desde el día del pickup hasta la entrega (o hasta ahora si sigue activa). */
+export function loadHistoryRange(
+  load: { status: string; pickup_date?: string | null; delivery_date?: string | null },
+  stops: { arrived_at?: string | null; departed_at?: string | null }[],
+): { from: number; to: number } | null {
+  const now = Date.now();
+  const times = stops.flatMap(s => [s.arrived_at, s.departed_at]).filter(Boolean).map(t => Date.parse(t as string));
+  const starts = [...(load.pickup_date ? [etToMs(`${load.pickup_date.slice(0, 10)}T00:00`)] : []), ...times];
+  if (starts.length === 0) return null;
+  const finished = ['delivered', 'tonu', 'cancelled'].includes(load.status);
+  let to = now + 60_000;
+  if (finished) {
+    const day = load.delivery_date || load.pickup_date;
+    const ends = [...(day ? [etToMs(`${day.slice(0, 10)}T23:59`)] : []), ...times.map(t => t + 30 * 60_000)];
+    to = Math.min(to, Math.max(...ends));
+  }
+  return { from: Math.min(...starts), to };
 }
