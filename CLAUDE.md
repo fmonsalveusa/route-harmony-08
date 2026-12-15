@@ -251,6 +251,12 @@ Página WhatsApp → pestaña "Mensaje masivo" (`src/components/whatsapp/Broadca
 - Página pública **`/track/:token`** (`src/pages/PublicTracking.tsx`, en inglés, sin login, se refresca cada minuto): carga #, carrier + MC#, **driver y teléfono** (Fran lo pidió), status, millas y ETA a la próxima parada, y el **mismo mapa que el detalle de la carga** (P verde / D roja, ruta azul, badge GPS Active/Last Location; popup del camión con GPS Live/Last Known/ELD, driver, millas, ETA on time/late vs. la cita) **sin velocidad**. No muestra rate ni la "E" de millas vacías. Al entregar: "Delivered" y ya no muestra ubicación ni driver.
 - Datos por Edge Function **`load-tracking`** (verify_jwt false, `?t=` o body `{t}`; service role). La ruta sale de la tabla **`load_routes`** (`geometry`), NO de `loads` (no existe `loads.route_geometry`: eso rompía el link).
 
+## Historial de recorrido en Tracking (2026-12-15)
+
+Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/components/tracking/TrackHistory.tsx`): opcional; se elige driver y lapso (Hoy, Ayer, 7 días, 30 días o "Elegir" con fecha y hora del Este) y se dibuja en morado por dónde pasó; mientras se ve, el mapa muestra solo a ese driver. Mouse encima = hora y mph; punto ámbar = detenido 15+ min; punteado = sin señal de GPS.
+- Tabla `driver_location_history`, la llena el trigger `driver_location_log_history` sobre `driver_locations` (app y ELD): mín. 25 s y 150 m desde el punto anterior; parado no guarda. Solo la lee el staff. Se borra a los 30 días (cron `driver-history-cleanup`). No hay datos antes del 2026-12-15.
+- Se lee con el RPC `driver_location_trail(p_driver, p_from, p_to)`, que reduce puntos en rangos largos. El link del broker NO muestra el historial.
+
 ## App móvil (driver e investor) — estilo Material 3 / Google
 
 Hecho el 2026-11-20 (solo diseño, sin tocar lógica de GPS, fotos, escáner ni firmas):

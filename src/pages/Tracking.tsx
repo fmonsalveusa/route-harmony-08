@@ -1,4 +1,5 @@
 ﻿import { Fragment, useState, useMemo, useEffect, useRef } from 'react';
+import { TrackHistoryPanel, TrackHistoryLayer, type Trail } from '@/components/tracking/TrackHistory';
 import { TrackingLinkButton } from '@/components/TrackingLinkButton';
 import { StatusChipSelect, LOAD_STATUS_CHIPS, ALL_CHIP } from '@/components/StatusChipSelect';
 import { SEARCH_PILL } from '@/components/FilterChip';
@@ -239,6 +240,9 @@ const Tracking = () => {
   const [quickFilter, setQuickFilter] = useState<'all' | 'loaded' | 'empty' | 'searching' | 'gps'>('all');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(['paused']));
   const [focusedDriverId, setFocusedDriverId] = useState<string | null>(null);
+  // Historial de recorrido (opcional): mientras se ve, el mapa muestra solo a ese driver
+  const [trail, setTrail] = useState<Trail | null>(null);
+  const trailDriverId = trail && trail.points.length > 0 ? trail.driverId : null;
   const driverMarkerRefs = useRef<Record<string, any>>({});
   const [compactView, setCompactView] = useState<boolean>(() => {
     try { return localStorage.getItem('tracking:compact') === '1'; } catch { return false; }
@@ -2016,6 +2020,12 @@ const Tracking = () => {
           <div className="relative isolate h-[600px]">
             {/* Detalle del driver/carga: panel a la derecha del mapa, se cierra con la X o Esc */}
             {LoadDetailModal()}
+            <TrackHistoryPanel
+              drivers={[...availableDrivers].sort((a, b) => a.name.localeCompare(b.name))}
+              focusedDriverId={focusedDriverId}
+              trail={trail}
+              onTrail={setTrail}
+            />
             {/* Leyenda del mapa */}
             <div className="absolute bottom-3 left-3 z-[1000] flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full bg-white/95 px-4 py-1.5 text-[11px] font-medium text-[#444746] shadow-[0_1px_2px_rgba(60,64,67,.3),0_1px_3px_1px_rgba(60,64,67,.15)]">
               <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#266aad]" /> GPS en vivo</span>
@@ -2038,7 +2048,9 @@ const Tracking = () => {
               />
               <MapFlyTo center={mapCenter} zoom={mapZoom} />
 
-              {filteredLoads.map(load => {
+              {trail && trail.points.length > 0 && <TrackHistoryLayer trail={trail} />}
+
+              {filteredLoads.filter(l => !trailDriverId || l.driver_id === trailDriverId).map(load => {
                 const isSelected = load.id === selectedLoadId;
                 const color = isSelected ? '#266aad' : (statusColors[load.status] || '#888');
                 const driver = drivers.find(d => d.id === load.driver_id);
@@ -2153,7 +2165,7 @@ const Tracking = () => {
               })}
               {/* Driver live location markers — filtered by dispatcher scope (rol o dropdown) */}
               {driverLocations
-                .filter(loc => !scopedDriverIds || scopedDriverIds.has(loc.driver_id))
+                .filter(loc => (!scopedDriverIds || scopedDriverIds.has(loc.driver_id)) && (!trailDriverId || loc.driver_id === trailDriverId))
                 .map(loc => {
                 const driver = drivers.find(d => d.id === loc.driver_id);
                 // Drivers inactivos o ubicaciones de hace más de 24 h no se muestran
@@ -2217,7 +2229,7 @@ const Tracking = () => {
                 );
               })}
               {/* Manual location markers for available drivers */}
-              {availableDrivers.filter(d => (d as any).manual_location_lat && (d as any).manual_location_lng).map(driver => (
+              {availableDrivers.filter(d => (!trailDriverId || d.id === trailDriverId) && (d as any).manual_location_lat && (d as any).manual_location_lng).map(driver => (
                 <Marker
                   key={`manual-${driver.id}`}
                   position={[(driver as any).manual_location_lat, (driver as any).manual_location_lng]}
