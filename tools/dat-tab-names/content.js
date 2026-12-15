@@ -1,10 +1,10 @@
 // Nombre del driver en cada pestaña de búsqueda de DAT One.
 // Solo agrega una etiqueta en la pantalla: no toca la cuenta ni las búsquedas de DAT.
 // La etiqueta se guarda por búsqueda (origen + destino) en el almacenamiento de la extensión;
-// si se cambia el origen de una pestaña, la etiqueta la sigue por su posición.
+// si se cambia el origen de una pestaña, la etiqueta la sigue.
 (() => {
   const COLORS = ["#2563eb", "#16a34a", "#dc2626", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#4b5563"];
-  let labels = {}; // key -> { name, color, index }
+  let labels = {}; // key -> { name, color, hidden? }
 
   const textOf = (tab) => {
     // Texto de la búsqueda sin nuestra etiqueta
@@ -28,40 +28,41 @@
   };
   const save = () => { try { chrome.storage.local.set({ labels }); } catch {} };
 
-  // Pestaña sin etiqueta en la misma posición que una etiqueta cuya búsqueda ya no existe: se movió el origen
+  // La etiqueta sigue a su pestaña cuando cambia la ciudad. Cada página recuerda qué búsqueda tenía
+  // CADA pestaña suya y solo mueve la etiqueta si la vio cambiar. No se guarda la posición: con dos
+  // páginas de DAT abiertas en distinto orden, cada una corregía a la otra sin parar (y una pestaña
+  // recién ocultada aparecía y desaparecía).
+  const lastKey = new WeakMap(); // pestaña → clave la última vez que se vio
+  let prevKeys = []; // respaldo por posición, si DAT vuelve a crear las pestañas
+  // Búsquedas que llenó next-plan.js: al darle a SEARCH, esa pestaña queda con el nombre del driver
+  const pendingTabs = new Map(); // tab → { name, color, from: clave al llenar }
   function migrate() {
     const list = tabs();
-    const present = new Set(list.map(keyOf).filter(Boolean));
-    let changed = false;
-    list.forEach((tab, index) => {
-      const key = keyOf(tab);
-      if (!key || labels[key]) return;
-      const orphan = Object.keys(labels).find((k) => !present.has(k) && labels[k].index === index);
-      if (orphan) { labels[key] = { ...labels[orphan] }; delete labels[orphan]; changed = true; }
+    const keys = list.map(keyOf);
+    const present = new Set(keys.filter(Boolean));
+    const moves = [];
+    list.forEach((tab, i) => {
+      const key = keys[i];
+      if (!key) return;
+      let prev = lastKey.get(tab);
+      if (!prev && prevKeys.length === keys.length && prevKeys[i] && !present.has(prevKeys[i])) prev = prevKeys[i];
+      lastKey.set(tab, key);
+      if (prev && prev !== key && labels[prev]) moves.push({ prev, key, label: labels[prev] });
     });
-    list.forEach((tab, index) => {
-      const key = keyOf(tab);
-      if (key && labels[key] && labels[key].index !== index) { labels[key].index = index; changed = true; }
-    });
-    if (changed) save();
-  }
-
-  // Búsquedas que llenó next-plan.js: al darle a SEARCH cambia la ciudad de la pestaña y la etiqueta
-  // del driver se queda en ELLA. Las demás conservan la suya aunque ahora compartan ciudad (#2, #3…).
-  const pendingTabs = new Map(); // tab → { name, color, from: clave al llenar, owners: [[tab, label]] }
-  function applyPending() {
+    if (present.size) prevKeys = keys;
+    // Primero se sueltan todas y después se ponen: así dos pestañas con la misma ciudad no se pisan
+    for (const m of moves) delete labels[m.prev];
+    for (const m of moves) labels[m.key] = m.label;
+    let changed = moves.length > 0;
     for (const [tab, p] of pendingTabs) {
       if (!tab.isConnected) { pendingTabs.delete(tab); continue; }
       const key = keyOf(tab);
       if (!key || key === p.from) continue;
       pendingTabs.delete(tab);
-      const owners = p.owners.filter(([t]) => t !== tab && t.isConnected);
-      for (const [, , old] of p.owners) delete labels[old];
-      const list = tabs();
-      for (const [t, label] of owners) { const k = keyOf(t); if (k) labels[k] = { ...label, index: list.indexOf(t) }; }
-      labels[key] = { name: p.name, color: p.color, index: list.indexOf(tab) };
-      save();
+      labels[key] = { name: p.name, color: p.color };
+      changed = true;
     }
+    if (changed) save();
   }
   globalThis.duTabs = {
     tabs, textOf,
@@ -71,13 +72,11 @@
     setPending: (tab, name) => {
       const from = keyOf(tab);
       const color = labels[from]?.color || COLORS.find((c) => !Object.values(labels).some((l) => l.color === c)) || COLORS[Object.keys(labels).length % COLORS.length];
-      const owners = tabs().map((t) => [t, labels[keyOf(t)], keyOf(t)]).filter(([, l]) => l);
-      pendingTabs.set(tab, { name, color, from, owners });
+      pendingTabs.set(tab, { name, color, from });
     },
   };
 
   function render() {
-    applyPending();
     migrate();
     tabs().forEach((tab) => {
       const key = keyOf(tab);
@@ -119,7 +118,7 @@
     });
     // Si la pestaña que se ve quedó oculta, se pasa a la primera visible
     const sel = tabs().find((t) => t.getAttribute("aria-selected") === "true");
-    if (sel?.classList.contains("du-tab-hidden")) tabs().find((t) => !t.classList.contains("du-tab-hidden"))?.click();
+    if (sel?.classList.contains("du-tab-hidden")) tabs().find((t) => keyOf(t) && !t.classList.contains("du-tab-hidden"))?.click(); // keyOf: nunca "Close all"
     renderHiddenPill();
   }
 
@@ -245,7 +244,7 @@
       const typed = input.value.trim();
       const name = tms.find((x) => profKey(x.name) === profKey(typed))?.name || typed;
       if (name) {
-        labels[key] = { name, color, index: tabs().indexOf(tab) };
+        labels[key] = { name, color };
         const prof = {
           maxLbs: +String(w.value).replace(/[^\d]/g, "") || undefined,
           minRpm: +String(r.value).replace(/[^\d.]/g, "") || undefined,
