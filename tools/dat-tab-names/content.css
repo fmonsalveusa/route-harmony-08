@@ -299,3 +299,23 @@ dat-result-row.du-fit-good > .row-cells { box-shadow: inset 4px 0 0 #188038; }
   padding: 12px 18px; border-radius: 10px; background: #1f1f1f; color: #fff; font: 500 14px/1.4 system-ui, sans-serif;
 }
 .du-np-toast.du-np-bad { background: #8c1d18; }
+/* Varios drivers a la vez: casillas en la lista y barra con el avance */
+.du-np-pop input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: #0b57d0; cursor: pointer; }
+.du-np-pop input[type="checkbox"]:disabled { cursor: default; }
+.du-np-pop label.du-hid-txt { cursor: pointer; }
+.du-np-pop button[data-do] { width: 100%; margin: 4px 0; }
+.du-np-pop button[data-do="go"] { margin-top: 8px; padding: 8px; }
+.du-np-pop button[data-do]:disabled { background: #e8eaed; border-color: #e8eaed; color: #5f6368; cursor: default; }
+.du-np-pop [hidden], .du-np-bar [hidden] { display: none !important; }
+.du-np-bar {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 2147483646;
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(760px, calc(100vw - 32px));
+  padding: 10px 14px 10px 18px; border-radius: 12px; background: #1f1f1f; color: #fff; font: 500 14px/1.4 system-ui, sans-serif;
+}
+.du-np-bar.du-np-bad { background: #8c1d18; }
+.du-np-bar b { flex: none; }
+.du-np-bar button {
+  flex: none; height: 30px; padding: 0 12px; border: 1px solid #ffffff80; border-radius: 15px;
+  background: transparent; color: #fff; font: 600 12px/1 system-ui, sans-serif; cursor: pointer;
+}
+.du-np-bar button:hover { background: #ffffff26; }

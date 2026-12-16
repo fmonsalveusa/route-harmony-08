@@ -1,6 +1,7 @@
 // Botón "Next Plan" en DAT: lista de drivers con la ciudad y fecha en que se liberan (Tracking → Next
 // Plan del TMS) y un botón que LLENA el formulario de búsqueda de ese driver. Nunca le da a SEARCH:
-// eso lo hace el despachador después de revisar. Los datos vienen en duDrivers (plan) de background.js.
+// eso lo hace el despachador después de revisar. Con varios marcados (checkbox) se llenan en fila:
+// al darle a SEARCH en uno, pasa solo al siguiente. Los datos vienen en duDrivers (plan) de background.js.
 (() => {
   const api = globalThis.duTabs; // content.js: pestañas y etiquetas
   if (!api) return;
@@ -11,6 +12,8 @@
   const field = (t) => [...document.querySelectorAll(`[data-test="${t}"]`)].find(visible);
   const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   let drivers = [], cityMap = {}, hasKey = true, busy = false;
+  const picked = new Set(); // ids marcados en la lista
+  let queue = null; // fila en curso: { ids, i, next }
 
   // DAT abrevia las ciudades (West Kingston → W Kingston, Rocky Mount → Rocky Mt)
   const SHORT = { north: "n", south: "s", east: "e", west: "w", mount: "mt", saint: "st", fort: "ft", springs: "spgs", spring: "spg", junction: "jct", heights: "hts", park: "pk", beach: "bch", lake: "lk", city: "cty" };
@@ -122,11 +125,80 @@
     }
 
     // La ciudad va de última: si DAT no la reconoce, queda la lista abierta para escogerla
-    const picked = await pick("origin-input", p.city, (o) => sameCity(p.city, o.innerText.trim()));
-    if (picked && low(picked) !== low(p.city)) { cityMap[low(p.city)] = picked; chrome.storage.local.set({ duCityMap: cityMap }); }
+    const city = await pick("origin-input", p.city, (o) => sameCity(p.city, o.innerText.trim()));
+    if (city && low(city) !== low(p.city)) { cityMap[low(p.city)] = city; chrome.storage.local.set({ duCityMap: cityMap }); }
     api.setPending(tab, d.name);
-    if (!picked) toast(`${d.name}: escoge "${p.city}" en la lista de Origin${missing.length ? ` y completa ${missing.join(", ")}` : ""}, y dale a SEARCH.`, true);
-    else toast(`${d.name}: ${picked}, ${date.slice(0, 5)}. ${missing.length ? `Falta ${missing.join(", ")}. Complétalo` : "Revisa"} y dale a SEARCH.`, missing.length > 0);
+    const lack = missing.join(", ");
+    return city
+      ? { tab, bad: missing.length > 0, text: `${d.name}: ${city}, ${date.slice(0, 5)}. ${lack ? `Falta ${lack}. Complétalo` : "Revisa"} y dale a SEARCH.` }
+      : { tab, bad: true, text: `${d.name}: escoge "${p.city}" en la lista de Origin${lack ? ` y completa ${lack}` : ""}, y dale a SEARCH.` };
+  }
+  async function fillOne(row) {
+    busy = true;
+    try { const r = await fill(row); toast(r.text, r.bad); } catch (err) { toast(err.message, true); } finally { busy = false; }
+  }
+
+  // ── Varios drivers en fila ──
+  const rowOf = (id) => rowsFor().find((r) => String(r.d.id) === id);
+  function bar(q, text, bad) {
+    let el = document.querySelector(".du-np-bar");
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "du-np-bar";
+      el.setAttribute("role", "status");
+      el.innerHTML = `<b></b><span></span><button data-do="next">Siguiente</button><button data-do="stop">Terminar</button>`;
+      el.addEventListener("click", (e) => {
+        const what = e.target.closest("button")?.dataset.do;
+        if (what === "stop") stopQueue(); else if (what === "next" && queue) queue.next = true;
+      });
+      document.body.append(el);
+    }
+    el.classList.toggle("du-np-bad", !!bad);
+    el.querySelector("b").textContent = `${q.i + 1} de ${q.ids.length}`;
+    el.querySelector("span").textContent = text;
+    el.querySelector('[data-do="next"]').hidden = q.i + 1 >= q.ids.length;
+  }
+  function stopQueue() { queue = null; document.querySelector(".du-np-bar")?.remove(); }
+
+  // Espera a que el despachador le dé a SEARCH en esa pestaña (o a "Siguiente"). true = la buscó
+  async function searched(q, tab, before) {
+    let clickAt = 0;
+    const onClick = (e) => {
+      if (!e.target.closest?.('[data-test="search-button"]') || !isSelected(tab)) return;
+      // Misma ciudad (solo cambió la fecha): el texto de la pestaña no cambia, vale el clic
+      if (before && norm(before.split(" → ")[0]) === norm(field("origin-input")?.value)) clickAt = Date.now();
+    };
+    document.addEventListener("click", onClick, true);
+    try {
+      while (queue === q && !q.next && tab.isConnected) {
+        const now = api.textOf(tab);
+        if ((now && now !== before) || clickAt) { await sleep(1500); return true; } // deja que DAT cargue
+        await sleep(200);
+      }
+      return false;
+    } finally { document.removeEventListener("click", onClick, true); }
+  }
+  async function runQueue(ids) {
+    const q = queue = { ids, i: 0, next: false };
+    let done = 0;
+    for (; q.i < ids.length; q.i++) {
+      q.next = false;
+      const row = rowOf(ids[q.i]);
+      if (!row?.p.city) continue;
+      const before = row.tab ? api.textOf(row.tab) : null;
+      bar(q, `Llenando ${row.d.name}…`);
+      let r;
+      busy = true;
+      try { r = await fill(row); } catch (err) { r = { bad: true, text: err.message }; } finally { busy = false; }
+      if (queue !== q) return;
+      bar(q, r.text, r.bad);
+      if (r.tab) { if (await searched(q, r.tab, before)) done++; }
+      else while (queue === q && !q.next && q.i + 1 < ids.length) await sleep(200); // falló: "Siguiente" o "Terminar"
+      if (queue !== q) return;
+      if (!r.tab && q.i + 1 >= ids.length) { stopQueue(); toast(r.text, true); return; }
+    }
+    stopQueue();
+    toast(`Next Plan: ${done} de ${ids.length} búsqueda(s) actualizadas.`, done < ids.length);
   }
 
   // ── Lista ──
@@ -142,24 +214,52 @@
       const sub = !p.city ? "Sin ciudad: ponle la ubicación manual en Tracking"
         : `${esc(p.city)} · ${when}${moved ? `<br><span class="du-np-old">En DAT: ${esc(originOf(tab))}</span>` : ""}`;
       const btn = !p.city ? "" : `<button data-id="${esc(d.id)}" class="${tab && !moved ? "" : "du-np-go"}">${!tab ? "Nueva" : moved ? "Actualizar" : "✓ Llenar"}</button>`;
-      return `${head}<div class="du-hid-item"><span class="du-hid-txt"><b>${esc(d.name)}</b> <small>${esc(d.truck?.type || "")}</small><br>${sub}</span>${btn}</div>`;
+      const id = esc(d.id);
+      return `${head}<div class="du-hid-item"><input type="checkbox" id="du-np-${id}" data-pick="${id}" aria-label="Marcar a ${esc(d.name)}"${p.city ? "" : " disabled"}${p.city && picked.has(String(d.id)) ? " checked" : ""}><label class="du-hid-txt" for="du-np-${id}"><b>${esc(d.name)}</b> <small>${esc(d.truck?.type || "")}</small><br>${sub}</label>${btn}</div>`;
     }).join("");
   }
+  const movedIds = () => rowsFor().filter((r) => r.moved && !r.ready && !api.labelOf(r.tab)?.hidden).map((r) => String(r.d.id));
+  const pickedIds = () => rowsFor().filter((r) => r.p.city && picked.has(String(r.d.id))).map((r) => String(r.d.id));
+  function paintPicks(pop) {
+    const moved = movedIds(), n = pickedIds().length;
+    const all = pop.querySelector('[data-do="moved"]'), go = pop.querySelector('[data-do="go"]');
+    all.hidden = !moved.length;
+    all.textContent = moved.length && moved.every((id) => picked.has(id)) ? "Quitar marcas" : `Marcar los que cambiaron (${moved.length})`;
+    go.disabled = !n;
+    go.textContent = n ? `Actualizar marcados (${n})` : "Marca los drivers a actualizar";
+  }
   function open(anchor) {
+    picked.clear();
     document.querySelector(".du-pop")?.remove();
     try { chrome.runtime.sendMessage({ type: "drivers-refresh" }); } catch {}
     const pop = document.createElement("div");
     pop.className = "du-pop du-np-pop";
-    pop.innerHTML = `<div style="font-weight:600">Next Plan</div><div class="du-np-hint">Llena la búsqueda del driver; tú revisas y le das a SEARCH.</div><div class="du-np-list">${listHtml()}</div>`;
+    pop.innerHTML = `<div style="font-weight:600">Next Plan</div><div class="du-np-hint">Llena la búsqueda del driver; tú revisas y le das a SEARCH. Con varios marcados, al darle a SEARCH pasa solo al siguiente.</div><button data-do="moved"></button><div class="du-np-list">${listHtml()}</div><button data-do="go" class="du-np-go"></button>`;
+    paintPicks(pop);
+    pop.addEventListener("change", (e) => {
+      const id = e.target.dataset?.pick;
+      if (!id) return;
+      if (e.target.checked) picked.add(id); else picked.delete(id);
+      paintPicks(pop);
+    });
     const close = () => { pop.remove(); document.removeEventListener("mousedown", outside, true); };
     const outside = (e) => { if (!pop.contains(e.target) && !e.target.closest?.(".du-np")) close(); };
     pop.addEventListener("click", async (e) => {
-      const id = e.target.closest("button[data-id]")?.dataset.id;
-      const row = id && rowsFor().find((r) => String(r.d.id) === id);
-      if (!row || busy) return;
-      busy = true;
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.do === "moved") {
+        const ids = movedIds(), off = ids.every((id) => picked.has(id));
+        if (off) picked.clear(); else ids.forEach((id) => picked.add(id));
+        pop.querySelector(".du-np-list").innerHTML = listHtml();
+        return paintPicks(pop);
+      }
+      if (busy) return toast("Espera a que termine de llenar la búsqueda actual.", true);
+      const ids = b.dataset.do === "go" ? pickedIds() : [b.dataset.id];
+      const row = rowOf(ids[0]);
+      if (!row) return;
       close();
-      try { await fill(row); } catch (err) { toast(err.message, true); } finally { busy = false; }
+      stopQueue();
+      if (ids.length > 1) await runQueue(ids); else await fillOne(row);
     });
     const rc = anchor.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min(rc.left, window.innerWidth - 360))}px`;
@@ -170,7 +270,7 @@
 
   function paint() {
     // Cuántas búsquedas abiertas quedaron en otra ciudad que la del plan (sin contar listos ni ocultas)
-    const n = rowsFor().filter((r) => r.moved && !r.ready && !api.labelOf(r.tab)?.hidden).length;
+    const n = movedIds().length;
     for (const bar of document.querySelectorAll(".search-filters")) {
       const cfg = bar.querySelector(":scope > .du-cfg");
       if (!cfg) continue;
@@ -200,7 +300,7 @@
     hasKey = !!((await chrome.storage.sync.get("duKey")).duKey || l.duKey);
     paint();
     const list = document.querySelector(".du-np-pop .du-np-list");
-    if (list) list.innerHTML = listHtml();
+    if (list) { list.innerHTML = listHtml(); paintPicks(list.closest(".du-np-pop")); }
   }
   chrome.storage.onChanged.addListener((c) => { if (c.duDrivers || c.duKey || c.labels) load(); });
   load();
