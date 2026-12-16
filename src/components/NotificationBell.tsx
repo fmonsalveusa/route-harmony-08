@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
-import { Bell, BellRing, BellOff, CheckCheck, MapPin, Camera, Truck, Package, UserPlus, Wrench, Mail, MailWarning, FileSignature, MessageCircle } from 'lucide-react';
+import { Bell, BellRing, BellOff, CheckCheck, MapPin, Camera, Truck, Package, UserPlus, Wrench, Mail, MailWarning, FileSignature, MessageCircle, MapPinOff, BookX } from 'lucide-react';
 import { useNotifications } from '@/hooks/useNotifications';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatDistanceToNow } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
+import { isSignalNotice, openSignalNotice } from '@/components/DriverSignalDialog';
 
 const typeIcons: Record<string, typeof Bell> = {
   driver_arrived: MapPin,
@@ -18,6 +19,8 @@ const typeIcons: Record<string, typeof Bell> = {
   broker_email_thread: MailWarning,
   document_signed: FileSignature,
   whatsapp_message: MessageCircle,
+  gps_alert: MapPinOff,
+  eld_alert: BookX,
 };
 
 const typeColors: Record<string, string> = {
@@ -32,6 +35,8 @@ const typeColors: Record<string, string> = {
   broker_email_thread: 'text-amber-500',
   document_signed: 'text-[#266aad]',
   whatsapp_message: 'text-[#188038]',
+  gps_alert: 'text-amber-500',
+  eld_alert: 'text-red-500',
 };
 
 /** 'default' = nunca se aceptaron, 'denied' = bloqueadas en el navegador */
@@ -68,7 +73,9 @@ export const NotificationBell = () => {
 
   const handleNotificationClick = (n: any) => {
     markAsRead(n.id);
-    if (n.type === 'whatsapp_message') {
+    if (isSignalNotice(n.type)) {
+      openSignalNotice(n);
+    } else if (n.type === 'whatsapp_message') {
       navigate('/crm');
     } else if (n.load_id) {
       navigate(`/loads`);

@@ -101,6 +101,6 @@ export function getGpsHealth(driver: DriverGpsFields, loc: LocFields | undefined
   return {
     level: 'warn', label: age != null ? `Sin GPS ${ago(age)}` : 'Sin GPS',
     detail: `Los permisos están bien, pero la app no envía ubicación (última: ${since}). Seguramente la cerró o no tiene el tracking activo.`,
-    fix: `${hi}\nNo estamos recibiendo tu ubicación. Por favor abre la app de Dispatch Up y verifica que el *GPS Tracking* esté activado.${ios ? ' En iPhone, no la cierres deslizándola hacia arriba: solo minimízala.' : ' Si el teléfono tiene ahorro de batería, quita a Dispatch Up de la lista de apps restringidas.'} ¡Gracias!`,
+    fix: `${hi}\nNo estamos recibiendo tu ubicación. Por favor abre la app de Dispatch Up y verifica que el *GPS Tracking* esté activado.${ios ? ' En iPhone, no la cierres deslizándola hacia arriba: solo minimízala.' : ' Revisa también Ajustes → Apps → Dispatch Up → Batería → *Sin restricciones*, para que el teléfono no apague el GPS.'} ¡Gracias!`,
   };
 }

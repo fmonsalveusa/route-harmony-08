@@ -2,9 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import { isSignalNotice, openSignalNotice } from '@/components/DriverSignalDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X, ChevronDown, ChevronUp, MapPin, Camera, Truck, Bell, UserPlus, Wrench, Package, Mail, MailWarning, FileSignature, MessageCircle } from 'lucide-react';
+import { X, ChevronDown, ChevronUp, MapPin, Camera, Truck, Bell, UserPlus, Wrench, Package, Mail, MailWarning, FileSignature, MessageCircle, MapPinOff, BookX } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
 interface LiveToast {
@@ -13,6 +14,7 @@ interface LiveToast {
   title: string;
   message: string;
   load_id: string | null;
+  subject_driver_id: string | null;
   created_at: string;
   expiresAt: number | null; // null = se queda hasta que la cierren
 }
@@ -20,7 +22,7 @@ interface LiveToast {
 // Las que piden acción se quedan hasta que las cierren; las demás se van solas
 const STICKY_TYPES = new Set([
   'whatsapp_message', 'document_signed', 'pod_uploaded', 'new_driver_onboarded',
-  'maintenance', 'broker_email_failed', 'broker_email_thread',
+  'maintenance', 'broker_email_failed', 'broker_email_thread', 'gps_alert', 'eld_alert',
 ]);
 const AUTO_CLOSE_MS = 20_000;
 
@@ -37,6 +39,8 @@ const typeIcons: Record<string, typeof Bell> = {
   broker_email_thread: MailWarning,
   document_signed: FileSignature,
   whatsapp_message: MessageCircle,
+  gps_alert: MapPinOff,
+  eld_alert: BookX,
 };
 
 const typeColors: Record<string, string> = {
@@ -52,6 +56,8 @@ const typeColors: Record<string, string> = {
   broker_email_thread: 'text-amber-500',
   document_signed: 'text-[#266aad]',
   whatsapp_message: 'text-[#188038]',
+  gps_alert: 'text-amber-500',
+  eld_alert: 'text-red-500',
 };
 
 // Request browser notification permission on mount
@@ -108,6 +114,7 @@ export function LiveNotificationToasts() {
         title: n.title,
         message: n.message,
         load_id: n.load_id,
+        subject_driver_id: n.subject_driver_id ?? null,
         created_at: n.created_at,
         expiresAt: STICKY_TYPES.has(n.type) ? null : Date.now() + AUTO_CLOSE_MS,
       };
@@ -202,7 +209,9 @@ export function LiveNotificationToasts() {
     .update({ is_read: true } as any)
     .eq('id', toast.id);
   dismiss(toast.id);
-  if (toast.type === 'new_driver_onboarded') {
+  if (isSignalNotice(toast.type)) {
+    openSignalNotice(toast);
+  } else if (toast.type === 'new_driver_onboarded') {
     navigate('/drivers');
   } else if (toast.type === 'maintenance') {
     navigate('/maintenance');

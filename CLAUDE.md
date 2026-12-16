@@ -258,6 +258,15 @@ Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/componen
 - También en el mapa del **detalle de la carga** (mismo botón): driver fijo y lapso "Esta carga" por defecto (`loadHistoryRange`: día del pickup → entrega, o ahora si sigue activa).
 - Se lee con el RPC `driver_location_trail(p_driver, p_from, p_to)`, que reduce puntos en rangos largos. El link del broker NO muestra el historial.
 
+## Avisos de GPS y libro electrónico (2026-12-16)
+
+Solo los ve el equipo (popup + campanita); al driver NO se le manda nada automático (decisión de Fran). Al hacer clic se abre `DriverSignalDialog.tsx`: mensaje editable y botón "Avisar al driver" (su grupo de WhatsApp), Llamar o Tracking.
+- Los crea `supabase/functions/eld-location/alerts.ts` (cada 2 min), máximo uno de cada tipo por driver al día (`driver_signal_alerts`). El driver va en `notifications.subject_driver_id`, nunca en `driver_id` (con ese la app del driver lo leería).
+- `gps_alert`: carga activa y la app sin enviar 1 h con el camión rodando según el libro; o 2 h sin ninguna señal si tiene parada hoy (4 h si no). De 6 AM a 9 PM; no avisa si está en el sitio o si el libro lo ubica en el mismo lugar.
+- `eld_alert`: la app lo muestra a más de 5 millas de la última lectura del libro y el libro lleva 45+ min sin reportar.
+- Probar sin crear avisos: body `{"dry_alerts":true}`.
+- **Por qué se corta el GPS:** en iPhone, cerrar la app deslizándola detiene la ubicación; en Android sigue aunque la deslicen, salvo que el teléfono la apague por batería o la fuercen a cerrar.
+
 ## App móvil (driver e investor) — estilo Material 3 / Google
 
 Hecho el 2026-11-20 (solo diseño, sin tocar lógica de GPS, fotos, escáner ni firmas):

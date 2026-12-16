@@ -6,6 +6,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { driverConnections, hos247, levelEldUnits, markConnection, routeOne, type EldCreds } from "../_shared/eld.ts";
 import { motiveVehicles } from "../_shared/motive.ts";
+import { checkSignalAlerts, type EldReading } from "./alerts.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -102,7 +103,7 @@ async function writeLocation(supabase: any, d: any, pos: Pos, prev: any, now: nu
 const matchesTruck = (p: Pos, truck: any) =>
   !!truck && ((p.unit && norm(p.unit) === norm(truck.unit_number)) || (p.vin && truck.vin && norm(p.vin) === norm(truck.vin)));
 
-async function sync(supabase: any) {
+async function sync(supabase: any, dryAlerts = false) {
   const now = Date.now();
   const errors: string[] = [];
   const positions: Pos[] = [];
@@ -118,6 +119,7 @@ async function sync(supabase: any) {
   const truckOf = (d: any) => ((trucks as any[]) || []).find((t) => String(t.id) === String(d.truck_id));
   const prevOf = (d: any) => ((locs as any[]) || []).find((l) => l.driver_id === d.id);
   const saved: unknown[] = [];
+  const eldByDriver = new Map<string, EldReading>(); // última lectura del libro de cada driver, para los avisos
 
   // 1) Conexiones propias de cada driver (su usuario de HOS247 / RouteOne / token de Level ELD)
   const own = await driverConnections(supabase);
@@ -134,6 +136,7 @@ async function sync(supabase: any) {
       // Su camión; si la cuenta tiene un solo camión, ese
       const pos = list.filter((p) => matchesTruck(p, truck)).sort((a, b) => b.at - a.at)[0] ?? (list.length === 1 ? list[0] : undefined);
       await markConnection(supabase, d.id, true, undefined, pos?.unit ?? null);
+      if (pos) eldByDriver.set(d.id, pos);
       if (pos && await writeLocation(supabase, d, pos, prevOf(d), now)) saved.push({ driver: d.name, unit: pos.unit, from: `${pos.source} (propia)` });
     } catch (e) {
       await markConnection(supabase, d.id, false, errMsg(e));
@@ -147,11 +150,14 @@ async function sync(supabase: any) {
     const truck = truckOf(d);
     if (!truck) continue;
     const pos = positions.filter((p) => matchesTruck(p, truck)).sort((a, b) => b.at - a.at)[0];
+    if (pos) eldByDriver.set(d.id, pos);
     if (pos && await writeLocation(supabase, d, pos, prevOf(d), now)) {
       saved.push({ driver: d.name, unit: truck.unit_number, from: pos.source, mph: pos.speedMs != null ? Math.round(pos.speedMs / MPH_TO_MS) : null });
     }
   }
-  return { saved, errors };
+  let alerts: unknown[] = [];
+  try { alerts = await checkSignalAlerts(supabase, eldByDriver, miles, dryAlerts); } catch (e) { errors.push(`avisos: ${errMsg(e)}`); }
+  return { saved, errors, alerts };
 }
 
 Deno.serve(async (req) => {
@@ -172,8 +178,9 @@ Deno.serve(async (req) => {
       }
       return json(out);
     }
-    const result = await sync(supabase);
-    if ((result.saved as any[]).length || result.errors.length) console.log("eld-location:", JSON.stringify(result));
+    // {"dry_alerts":true}: muestra qué avisos saldrían, sin crearlos
+    const result = await sync(supabase, body?.dry_alerts === true);
+    if ((result.saved as any[]).length || result.alerts.length || result.errors.length) console.log("eld-location:", JSON.stringify(result));
     return json(result);
   } catch (e) {
     console.error("eld-location error:", e);
