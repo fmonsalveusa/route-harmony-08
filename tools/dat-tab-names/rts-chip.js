@@ -14,6 +14,7 @@
       try { p = chrome.runtime.sendMessage({ type: "rts-lookup", ...q }).catch((e) => ({ error: String(e?.message || e) })); }
       catch (e) { p = Promise.resolve({ error: "La extensión se actualizó: recarga DAT (F5)" }); }
       pending.set(k, p);
+      p.then((r) => { if (r?.error && r.error !== "login") pending.delete(k); }); // un error no se guarda
       // Se olvida al rato para que un error o un login nuevo se reintente
       setTimeout(() => pending.delete(k), 5 * 60 * 1000);
     }
@@ -31,7 +32,10 @@
       return;
     }
     chip.onclick = null;
-    if (r?.error) { chip.textContent = "RTS: error"; chip.classList.add("du-rts-muted"); chip.title = r.error; return; }
+    if (r?.error) {
+      chip.dataset.retry = Date.now() + 30_000; // scan() lo vuelve a intentar
+      chip.textContent = "RTS: error"; chip.classList.add("du-rts-muted"); chip.title = r.error; return;
+    }
     if (r?.none) { chip.textContent = "RTS: sin datos"; chip.classList.add("du-rts-muted"); chip.title = /^mc:/.test(chip.dataset.key || "") ? `RTS no tiene este broker (MC ${chip.dataset.key.slice(3)})` : "Buscado por NOMBRE: DAT todavía no mandó el MC de esta carga (se corrige solo cuando llega, o al abrirla)"; return; }
     if (r?.ambiguous) {
       chip.textContent = "RTS: ?";
@@ -102,7 +106,9 @@
       ? anchor.querySelector(":scope > .du-rts")
       : anchor.previousElementSibling?.classList?.contains("du-rts") ? anchor.previousElementSibling : null;
     const key = keyOf(q);
-    if (chip && chip.dataset.key === key) return chip;
+    const retry = +chip?.dataset.retry > 0 && Date.now() > +chip.dataset.retry;
+    if (chip && chip.dataset.key === key && !retry) return chip;
+    if (chip) delete chip.dataset.retry;
     if (!chip) {
       chip = document.createElement("span");
       if (inside) anchor.append(chip); else anchor.before(chip);
@@ -143,7 +149,7 @@
       if (!nameBox) { attach(el, { mc: m[1] }, true); continue; }
       el.querySelector(":scope > .du-rts")?.remove();
       const chip = nameBox.querySelector(":scope > .du-rts");
-      if (chip && chip.dataset.key === `mc:${m[1]}`) continue;
+      if (chip && chip.dataset.key === `mc:${m[1]}` && !(+chip.dataset.retry < Date.now())) continue;
       if (chip) chip.remove();
       const span = document.createElement("span");
       span.dataset.detail = "1";

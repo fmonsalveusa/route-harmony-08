@@ -80,13 +80,43 @@
 
   const isDat = (u) => /^https:\/\/[\w.-]*\.dat\.com\//.test(String(u));
 
+  // Cargas NUEVAS que DAT agrega solas a la lista: llegan por un canal en vivo (text/event-stream,
+  // evento LOAD_MATCH_CREATED) con todos sus datos, MC incluido. El canal queda abierto muchos minutos,
+  // así que no se copia (duplicaría la memoria y podía trabar la lista): se mira cada pedazo cuando la
+  // página lo lee, sin tocar lo que ella recibe. Se engancha en read() y no en la respuesta de fetch
+  // porque DAT reemplaza el body y el enganche se perdía (probado en vivo el 2026-12-17).
+  const streams = new WeakMap(); // lector → { dec, buf } · false = no es un canal de eventos
+  const onChunk = (reader, value) => {
+    let st = streams.get(reader);
+    if (st === false || !(value instanceof Uint8Array) || !value.length) return;
+    if (!st) streams.set(reader, (st = { dec: new TextDecoder(), buf: "", first: true }));
+    st.buf = (st.buf + st.dec.decode(value, { stream: true })).replace(/\r\n/g, "\n");
+    if (st.first) {
+      if (st.buf.length < 6 && !st.buf.startsWith(":")) return;
+      if (!/^\s*(:|event:|data:|id:|retry:)/.test(st.buf)) { streams.set(reader, false); return; }
+      st.first = false;
+    }
+    let i;
+    while ((i = st.buf.indexOf("\n\n")) >= 0) {
+      const data = st.buf.slice(0, i).split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("\n");
+      st.buf = st.buf.slice(i + 2);
+      if (data) publish(data);
+    }
+    if (st.buf.length > 2e6) st.buf = "";
+  };
+  const origRead = ReadableStreamDefaultReader.prototype.read;
+  ReadableStreamDefaultReader.prototype.read = function () {
+    const p = origRead.apply(this, arguments);
+    p.then((r) => { try { onChunk(this, r.value); } catch {} }, () => {});
+    return p;
+  };
+
   const origFetch = window.fetch;
   window.fetch = async function (input) {
     const res = await origFetch.apply(this, arguments);
     try {
       const url = typeof input === "string" ? input : input?.url || String(input || "");
-      // Los canales en vivo de DAT (text/event-stream: cargas nuevas, notificaciones) quedan abiertos
-      // muchos minutos: copiarlos los duplicaba en memoria y podía trabar la lista en vivo. Solo JSON.
+      // Solo JSON: los canales en vivo (event-stream) se leen arriba, sin copiarlos
       const ct = res.headers.get("content-type") || "";
       if (isDat(url) && ct.includes("json")) res.clone().text().then(publish, () => {});
     } catch {}
