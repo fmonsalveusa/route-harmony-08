@@ -259,6 +259,12 @@ Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/componen
 - También en el mapa del **detalle de la carga** (mismo botón): driver fijo y lapso "Esta carga" por defecto (`loadHistoryRange`: día del pickup → entrega, o ahora si sigue activa).
 - Se lee con el RPC `driver_location_trail(p_driver, p_from, p_to)`, que reduce puntos en rangos largos. El link del broker NO muestra el historial.
 
+## Mapbox: tráfico en vivo, "¿Quién llega antes?" y DH-O real (2026-12-18)
+
+- **ETA con tráfico:** `mapboxDrivingEta` (`src/lib/mapConfig.ts`) usa el perfil `driving-traffic` (si falla, `driving`), +12 % por ser camión. Lo usan Tracking, detalle de la carga, Dashboard y el link del broker.
+- **"¿Quién llega antes?"** (`src/components/NearestDriversButton.tsx`, al lado de "Driver" en el formulario de carga): ordena a los drivers que se pueden asignar por tiempo de manejo con tráfico desde su última ubicación hasta el primer pickup (`mapboxMatrixToPoint`, Matrix API: con tráfico máx. 10 puntos por consulta → lotes de 9). Libres primero; los que tienen carga activa salen con su carga y su entrega; las ubicaciones de más de 24 h van al final. Clic = asigna (también camión, dispatcher y tipo de servicio).
+- **DH-O real en DAT (ext. 1.21.0):** el 📍 ya no es línea recta × 1.2: `background.js` ("road-dh") pide millas y tiempo por carretera a la Matrix API (perfil `driving`, lotes de 24, token público del TMS, sin permiso nuevo). La ubicación se redondea a ~5 mi para reusar la consulta; caché 6 h en `chrome.storage.session`. Mientras llega, o a menos de 5 mi, sale "≈" con el cálculo viejo.
+
 ## Avisos de GPS y libro electrónico (2026-12-16)
 
 Solo los ve el equipo (popup + campanita); al driver NO se le manda nada automático (decisión de Fran). Al hacer clic se abre `DriverSignalDialog.tsx`: mensaje editable y botón "Avisar al driver" (su grupo de WhatsApp), Llamar o Tracking.

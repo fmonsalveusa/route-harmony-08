@@ -1,11 +1,31 @@
 // Perfil del driver de la pestaña activa + DH-O real desde su GPS, en la lista de cargas de DAT.
 //  • Cargas que no le sirven (más peso que su máximo, destino en un estado que no va, $/milla con DH
 //    bajo su mínimo) se ven apagadas con ✕ (el tooltip dice por qué); las que cumplen todo, con ✓ verde.
-//  • 📍 en la columna DH-O: millas aproximadas por carretera desde la última ubicación GPS del driver
-//    (app de Dispatch Up) hasta el pickup. Si la ubicación es reciente, el $/milla usa ese DH.
+//  • 📍 en la columna DH-O: millas por carretera desde la última ubicación GPS del driver (app de
+//    Dispatch Up) hasta el pickup. Desde 1.21.0 son millas reales de Mapbox (background.js, "road-dh");
+//    mientras llegan, o si fallan, se usa línea recta × 1.2 (con "≈"). Si la ubicación es reciente,
+//    el $/milla usa ese DH.
 // El perfil se edita en la etiqueta del driver de cada pestaña (content.js). Solo pinta: no toca DAT.
 (() => {
-  const ROAD = 1.2; // línea recta → carretera (aprox.)
+  const ROAD = 1.2; // línea recta → carretera (aprox., solo mientras llega la distancia real)
+  const road = new Map(); // clave (ubicación ~5 mi > pickup) → { mi, min } | null
+  const roadAsked = new Set();
+  let roadBusy = false;
+  const roadKey = (o, d) => `${o[0].toFixed(1)},${o[1].toFixed(1)}>${d[0].toFixed(2)},${d[1].toFixed(2)}`;
+  const hm = (min) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? `${h} h ${m} min` : `${m} min`; };
+  function askRoad(origin, dests) {
+    if (roadBusy || !dests.length) return;
+    roadBusy = true;
+    dests.forEach((d) => roadAsked.add(roadKey(origin, d)));
+    try {
+      chrome.runtime.sendMessage({ type: "road-dh", origin, dests }, (res) => {
+        roadBusy = false;
+        if (chrome.runtime.lastError || !res) return;
+        for (const [k, v] of Object.entries(res)) road.set(k, v);
+        schedule();
+      });
+    } catch { roadBusy = false; }
+  }
   const FRESH_H = 12; // ubicación más vieja que esto no se usa para el cálculo
   const postings = new Map();
   let profiles = {}, drivers = [];
@@ -46,6 +66,8 @@
     const loc = drv?.loc;
     const ageMs = loc ? Date.now() - Date.parse(loc.at) : Infinity;
     const fresh = ageMs < FRESH_H * 3600_000;
+    const origin = loc ? [Math.round(loc.lat * 10) / 10, Math.round(loc.lng * 10) / 10] : null;
+    const toAsk = [];
 
     for (const row of document.querySelectorAll("dat-result-row")) {
       const pid = row.querySelector("[posting-id]")?.getAttribute("posting-id") || "";
@@ -57,11 +79,20 @@
       let gpsDh = null;
       let chip = dhoCell?.querySelector(":scope > .du-gpsdh");
       if (dhoCell && loc && info.originLat != null && info.originLng != null) {
-        gpsDh = Math.round(miles({ lat: loc.lat, lng: loc.lng }, { lat: info.originLat, lng: info.originLng }) * ROAD);
+        const dest = [+info.originLat, +info.originLng];
+        const k = roadKey(origin, dest);
+        const r = road.get(k);
+        if (!road.has(k) && !roadAsked.has(k)) toAsk.push(dest);
+        // Muy cerca (<5 mi): la ubicación redondeada no sirve; línea recta × 1.2
+        const straight = miles({ lat: loc.lat, lng: loc.lng }, { lat: info.originLat, lng: info.originLng });
+        const real = r && straight >= 5;
+        gpsDh = Math.round(real ? r.mi : straight * ROAD);
         if (!chip) { chip = document.createElement("span"); chip.className = "du-gpsdh"; dhoCell.append(chip); }
-        setText(chip, `📍${gpsDh}`);
+        setText(chip, `📍${real ? "" : "≈"}${gpsDh}`);
         setClass(chip, "du-old", !fresh);
-        setAttr(chip, "title", `DH-O real ≈ ${gpsDh} mi por carretera desde donde está ${drv.name}` +
+        setAttr(chip, "title", (real
+          ? `DH-O real: ${gpsDh} mi por carretera (~${hm(r.min)} manejando) desde donde está ${drv.name}`
+          : `DH-O ≈ ${gpsDh} mi (aprox., línea recta × 1.2) desde donde está ${drv.name}`) +
           `${drv.truck?.unit ? ` (unidad ${drv.truck.unit})` : ""}. Ubicación GPS de hace ${ago(ageMs)}` +
           `${fresh ? "." : " — vieja, no se usa para el $/milla."}`);
       } else if (chip) chip.remove();
@@ -95,6 +126,7 @@
         setAttr(badge, "title", state === "bad" ? `No le sirve a ${name}:\n• ${why.join("\n• ")}` : `Le sirve a ${name}: ${rpmTxt}`);
       } else if (badge) badge.remove();
     }
+    if (origin && toAsk.length) askRoad(origin, toAsk.slice(0, 72));
   }
 
   let pending = false;

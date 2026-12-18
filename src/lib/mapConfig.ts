@@ -128,20 +128,66 @@ export async function mapboxRoute(coords: [number, number][]): Promise<[number, 
   return result ? result.geometry : null;
 }
 
-/** Millas y minutos por carretera entre dos puntos (Mapbox). El tiempo se ajusta para camión. */
+/** Millas y minutos por carretera entre dos puntos (Mapbox), con TRÁFICO EN VIVO
+ *  (perfil driving-traffic; si falla, perfil normal). El tiempo se ajusta para camión. */
 export async function mapboxDrivingEta(
   lat1: number, lon1: number,
   lat2: number, lon2: number
-): Promise<{ miles: number; minutes: number } | null> {
-  try {
+): Promise<{ miles: number; minutes: number; traffic: boolean } | null> {
+  for (const profile of ['driving-traffic', 'driving'] as const) {
+    try {
+      const res = await fetch(
+        `https://api.mapbox.com/directions/v5/mapbox/${profile}/${lon1},${lat1};${lon2},${lat2}?access_token=${MAPBOX_TOKEN}&overview=false`
+      );
+      const data = await res.json();
+      if (data.code === 'Ok' && data.routes?.[0]) {
+        // Mapbox calcula para carro; un camión va ~12% más lento
+        return {
+          miles: data.routes[0].distance * 0.000621371,
+          minutes: (data.routes[0].duration / 60) * 1.12,
+          traffic: profile === 'driving-traffic',
+        };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+/**
+ * Tiempo y millas por carretera desde VARIOS orígenes hasta UN destino (Mapbox Matrix API).
+ * traffic=true usa tráfico en vivo (driving-traffic: máx. 10 puntos por consulta → lotes de 9);
+ * si falla, cae al perfil normal (25 puntos → lotes de 24). Devuelve un valor por origen (null si no hay ruta).
+ * Los minutos se ajustan para camión (+12%).
+ */
+export async function mapboxMatrixToPoint(
+  origins: [number, number][],
+  dest: [number, number],
+  traffic = true,
+): Promise<({ miles: number; minutes: number } | null)[]> {
+  const out: ({ miles: number; minutes: number } | null)[] = origins.map(() => null);
+  const run = async (profile: 'driving-traffic' | 'driving', idx: number[]) => {
+    const coords = [...idx.map(i => origins[i]), dest].map(([la, ln]) => `${ln},${la}`).join(';');
     const res = await fetch(
-      `https://api.mapbox.com/directions/v5/mapbox/driving/${lon1},${lat1};${lon2},${lat2}?access_token=${MAPBOX_TOKEN}&overview=false`
+      `https://api.mapbox.com/directions-matrix/v1/mapbox/${profile}/${coords}?sources=${idx.map((_, k) => k).join(';')}&destinations=${idx.length}&annotations=duration,distance&access_token=${MAPBOX_TOKEN}`
     );
     const data = await res.json();
-    if (data.code === 'Ok' && data.routes?.[0]) {
-      // Mapbox calcula para carro; un camión va ~12% más lento
-      return { miles: data.routes[0].distance * 0.000621371, minutes: (data.routes[0].duration / 60) * 1.12 };
-    }
-  } catch {}
-  return null;
+    if (data.code !== 'Ok') throw new Error(data.code || 'matrix');
+    idx.forEach((i, k) => {
+      const dur = data.durations?.[k]?.[0], dist = data.distances?.[k]?.[0];
+      out[i] = dur != null && dist != null ? { miles: dist * 0.000621371, minutes: (dur / 60) * 1.12 } : null;
+    });
+  };
+  const batch = async (profile: 'driving-traffic' | 'driving', size: number, idx: number[]) => {
+    const jobs: Promise<void>[] = [];
+    for (let s = 0; s < idx.length; s += size) jobs.push(run(profile, idx.slice(s, s + size)));
+    await Promise.all(jobs);
+  };
+  const all = origins.map((_, i) => i);
+  try {
+    if (!traffic) throw new Error('skip');
+    await batch('driving-traffic', 9, all);
+  } catch {
+    try { await batch('driving', 24, all.filter(i => out[i] == null)); } catch {}
+  }
+  return out;
 }

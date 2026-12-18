@@ -16,6 +16,7 @@ import { useDrivers } from '@/hooks/useDrivers';
 import { useDispatchers } from '@/hooks/useDispatchers';
 import { useCompanies } from '@/hooks/useCompanies';
 import { RcReviewDialog } from '@/components/RcSignedSection';
+import { NearestDriversButton } from '@/components/NearestDriversButton';
 import { useLoadStops } from '@/hooks/useLoadStops';
 import type { DbLoad, CreateLoadInput } from '@/hooks/useLoads';
 import { createNotification } from '@/hooks/useNotifications';
@@ -871,6 +872,15 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
   const dispatcherDriverIds = dispatcherId
     ? drivers.filter(d => d.dispatcher_id === dispatcherId).map(d => d.truck_id).filter(Boolean)
     : null;
+  /** Elegir driver: también pone su camión, dispatcher y tipo de servicio */
+  const pickDriver = (val: string) => {
+    setSelectedDriver(val);
+    const driver = drivers.find(d => d.id === val);
+    setSelectedTruck(driver?.truck_id || '');
+    setSelectedDispatcher(driver?.dispatcher_id || '');
+    // Auto-populate service type from driver's default
+    if (driver?.service_type) setSelectedServiceType(driver.service_type);
+  };
   const activeTrucks = trucks.filter(t => t.status === 'active').filter(t => dispatcherDriverIds ? dispatcherDriverIds.includes(t.id) : true);
 
   const pickupStops = stopEntries.map((s, i) => ({ ...s, originalIndex: i })).filter(s => s.stop_type === 'pickup');
@@ -1191,25 +1201,18 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
         <GSection title="Asignación y estado" icon={User} className="mt-2">
           <div className="grid grid-cols-4 gap-x-3 gap-y-2.5">
             <div className="space-y-1">
-              <Label className={G_LABEL}>Driver <span className="text-[#b3261e]">*</span></Label>
-              <Select value={selectedDriver} onValueChange={(val) => {
-                setSelectedDriver(val);
-                const driver = drivers.find(d => d.id === val);
-                if (driver?.truck_id) {
-                  setSelectedTruck(driver.truck_id);
-                } else {
-                  setSelectedTruck('');
-                }
-                if (driver?.dispatcher_id) {
-                  setSelectedDispatcher(driver.dispatcher_id);
-                } else {
-                  setSelectedDispatcher('');
-                }
-                // Auto-populate service type from driver's default
-                if (driver?.service_type) {
-                  setSelectedServiceType(driver.service_type);
-                }
-              }}>
+              <div className="flex items-center justify-between gap-2">
+                <Label className={G_LABEL}>Driver <span className="text-[#b3261e]">*</span></Label>
+                <NearestDriversButton
+                  pickupAddress={stopEntries.find(s => s.stop_type === 'pickup')?.address || formData.origin || ''}
+                  drivers={drivers
+                    .filter(d => d.status === 'available' || d.id === selectedDriver)
+                    .filter(d => dispatcherId ? d.dispatcher_id === dispatcherId : true)}
+                  trucks={trucks}
+                  onPick={pickDriver}
+                />
+              </div>
+              <Select value={selectedDriver} onValueChange={pickDriver}>
                 <SelectTrigger className={G_INPUT}><SelectValue placeholder="Seleccionar driver" /></SelectTrigger>
                 <SelectContent>
                   {drivers

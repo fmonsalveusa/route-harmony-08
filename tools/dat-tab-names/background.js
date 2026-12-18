@@ -204,6 +204,51 @@ async function refreshDrivers() {
 }
 chrome.runtime.onMessage.addListener((msg) => { if (msg?.type === "drivers-refresh") refreshDrivers(); });
 
+// DH-O por carretera (1.21.0): millas y tiempo reales desde la ubicación del driver hasta cada pickup
+// con la Matrix API de Mapbox (token público del TMS, mismo que usan sus mapas). Perfil normal (sin
+// tráfico: el pickup es más tarde). La ubicación se redondea a ~5 mi para reusar la consulta mientras
+// el camión se mueve; el pickup a ~0.5 mi. Caché en chrome.storage.session (se borra al cerrar Chrome).
+const MAPBOX_TOKEN = "pk.eyJ1IjoiZm1vbnNhbHZlIiwiYSI6ImNtbm5nMDg1ODFzenAycW9kYTRvcXZxdWEifQ.jLMyrT5fQG2yfx16RR_MXA";
+const ROAD_TTL = 6 * 3600_000;
+const roadKey = (o, d) => `${o[0].toFixed(1)},${o[1].toFixed(1)}>${d[0].toFixed(2)},${d[1].toFixed(2)}`;
+let roadCache = null;
+async function roadDh({ origin, dests }) {
+  if (!roadCache) roadCache = (await chrome.storage.session.get("duRoad")).duRoad || {};
+  const now = Date.now();
+  const o = [Math.round(origin[0] * 10) / 10, Math.round(origin[1] * 10) / 10];
+  const out = {}, need = [];
+  for (const d of dests) {
+    const k = roadKey(o, d);
+    const c = roadCache[k];
+    if (c && now - c.at < ROAD_TTL) out[k] = c.v;
+    else if (!need.some((n) => roadKey(o, n) === k)) need.push(d);
+  }
+  for (let s = 0; s < need.length; s += 24) {
+    const part = need.slice(s, s + 24);
+    const coords = [o, ...part].map(([la, ln]) => `${ln},${la}`).join(";");
+    try {
+      const res = await fetch(`https://api.mapbox.com/directions-matrix/v1/mapbox/driving/${coords}?sources=0&annotations=duration,distance&access_token=${MAPBOX_TOKEN}`);
+      const data = await res.json();
+      if (data.code !== "Ok") continue;
+      part.forEach((d, i) => {
+        const dist = data.distances?.[0]?.[i + 1], dur = data.durations?.[0]?.[i + 1];
+        const v = dist != null && dur != null ? { mi: dist * 0.000621371, min: (dur / 60) * 1.12 } : null;
+        const k = roadKey(o, d);
+        roadCache[k] = { at: now, v };
+        out[k] = v;
+      });
+    } catch {}
+  }
+  for (const [k, c] of Object.entries(roadCache)) if (now - c.at > ROAD_TTL) delete roadCache[k];
+  chrome.storage.session.set({ duRoad: roadCache }).catch(() => {});
+  return out;
+}
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg?.type !== "road-dh") return;
+  roadDh(msg).then(reply, () => reply({}));
+  return true;
+});
+
 // Aviso de versión nueva: compara con la que publica el TMS (dispatch-up.com/downloads/extensions.json)
 const DU_UPDATE_URL = "https://www.dispatch-up.com/downloads/extensions.json";
 const newer = (a, b) => {
