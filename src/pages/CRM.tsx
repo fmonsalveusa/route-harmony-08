@@ -739,6 +739,16 @@ const fmtMeetingDate = (d: string) => {
 /** Color del avatar según el nombre (como en Google) */
 const avatarColor = (name: string) => AVATAR_COLORS[[...name].reduce((n, ch) => n + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
 
+/** Reagendar: abre la página de la reunión (la misma del enlace del email) con "Reagendar";
+ *  ahí se elige el nuevo horario, se mueve en Google Calendar y al cliente le llega la invitación nueva. */
+const openReschedule = (token: string, qc: ReturnType<typeof useQueryClient>) => {
+  window.open(`/agendar/${token}`, '_blank', 'noopener');
+  // Al volver a esta pestaña se recargan las reuniones (la app no recarga sola al enfocar)
+  window.addEventListener('focus', () => {
+    for (const k of ['crm_meetings', 'crm_contacts', 'crm_extra', 'booking_upcoming']) qc.invalidateQueries({ queryKey: [k] });
+  }, { once: true });
+};
+
 function ContactCard({ c, calls, meeting, onOpen }: { c: CrmContact; calls?: CallSummary; meeting?: MeetingSummary; onOpen: () => void }) {
   const src = SOURCE[c.source] ?? SOURCE.manual;
   const overdue = isOverdue(c);
@@ -797,10 +807,20 @@ Se borra de Google Calendar, se libera el horario y se le avisa por email.`)) re
           {meeting.date >= today && meeting.token && (
             <button
               type="button"
+              onClick={e => { e.stopPropagation(); openReschedule(meeting.token!, qc); }}
+              title="Cambiar día u hora de la reunión"
+              className="ml-auto shrink-0 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-[#0b57d0] hover:bg-[#d3e3fd] dark:hover:bg-blue-900/40"
+            >
+              <CalendarClock className="h-3 w-3" /> Reagendar
+            </button>
+          )}
+          {meeting.date >= today && meeting.token && (
+            <button
+              type="button"
               onClick={cancelMeeting}
               disabled={cancelling}
               title="Cancelar reunión"
-              className="ml-auto shrink-0 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-[#b3261e] hover:bg-[#fce8e6] dark:hover:bg-red-950/40"
+              className="shrink-0 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-[#b3261e] hover:bg-[#fce8e6] dark:hover:bg-red-950/40"
             >
               {cancelling ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />} Cancelar Reunión
             </button>
@@ -1131,6 +1151,13 @@ function ContactDetail({ contact, onClose }: { contact: CrmContact; onClose: () 
             <p className="text-sm text-[#041e49] dark:text-blue-100 flex-1">
               <span className="font-medium">Reunión agendada</span> · {fmtMeetingDate(upcoming.meeting_date)} a las {upcoming.meeting_time}
             </p>
+            {upcoming.manage_token && (
+              <Button size="sm" variant="ghost" onClick={() => openReschedule(upcoming.manage_token, qc)}
+                title="Cambiar día u hora de la reunión"
+                className="h-8 rounded-full px-3 text-[#0b57d0] hover:bg-[#d3e3fd] hover:text-[#0b57d0] gap-1.5 font-medium">
+                <CalendarClock className="h-4 w-4" /> Reagendar
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={cancelUpcoming} disabled={cancellingMeeting}
               className="h-8 rounded-full px-3 text-[#b3261e] hover:bg-[#fce8e6] hover:text-[#b3261e] gap-1.5 font-medium">
               {cancellingMeeting ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />} Cancelar Reunión
