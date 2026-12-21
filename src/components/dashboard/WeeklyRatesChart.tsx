@@ -29,7 +29,9 @@ function weekKey(iso_year: number, iso_week: number): string {
   return `${iso_year}-W${padWeek(iso_week)}`;
 }
 
-export function WeeklyRatesChart({ driverIds }: { driverIds?: Set<string> }) {
+/** Lo facturado en cargas de Dispatch Service NO cuenta (es producción del cliente, no nuestra):
+ *  solo se ve si se elige "Dispatch Service" en el filtro Driver Type. */
+export function WeeklyRatesChart({ driverIds, serviceType = 'all' }: { driverIds?: Set<string>; serviceType?: string }) {
   const [period, setPeriod] = useState<PeriodFilter>('last10');
 
   const { data: rawRows = [] } = useQuery({
@@ -47,6 +49,7 @@ export function WeeklyRatesChart({ driverIds }: { driverIds?: Set<string> }) {
     const byWeek: Record<string, number> = {};
 
     rawRows.forEach(r => {
+      if (serviceType !== 'dispatch_service' && r.service_type === 'dispatch_service') return;
       if (driverIds && r.driver_id && !driverIds.has(r.driver_id)) return;
 
       // Filtrar según período seleccionado
@@ -91,7 +94,7 @@ export function WeeklyRatesChart({ driverIds }: { driverIds?: Set<string> }) {
     }
 
     return { data: sorted, trend };
-  }, [rawRows, period, driverIds]);
+  }, [rawRows, period, driverIds, serviceType]);
 
   const periodLabels: Record<PeriodFilter, string> = {
     last10: 'Last 10 Weeks',
@@ -104,7 +107,10 @@ export function WeeklyRatesChart({ driverIds }: { driverIds?: Set<string> }) {
     <div className="glass-card p-0 overflow-hidden">
       <div className="px-6 pt-5 pb-2">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-medium text-[#1f1f1f] dark:text-foreground">Weekly Production</h3>
+          <div>
+            <h3 className="text-base font-medium text-[#1f1f1f] dark:text-foreground">Weekly Production</h3>
+            {serviceType === 'all' && <p className="text-xs text-muted-foreground">Company Drivers + Owner Operators</p>}
+          </div>
           <div className="flex gap-1">
             {(Object.keys(periodLabels) as PeriodFilter[]).map((key) => (
               <button

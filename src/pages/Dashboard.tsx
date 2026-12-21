@@ -168,7 +168,7 @@ const AdminDashboard = () => {
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <RatesByDriverChart loads={filteredLoads} drivers={drivers} year={year} month={month} week={week} serviceType={serviceTypeFilter} />
-          <WeeklyRatesChart driverIds={filteredDriverIds} />
+          <WeeklyRatesChart driverIds={filteredDriverIds} serviceType={serviceTypeFilter} />
         </div>
         {isAdmin && (
           <div className="pt-2">
