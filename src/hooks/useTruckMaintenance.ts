@@ -6,6 +6,8 @@ import { getTenantId } from '@/hooks/useTenantId';
 
 export interface DbTruckMaintenance {
   id: string;
+  /** Recordatorios automáticos de WhatsApp pausados hasta esta fecha (incluida) */
+  reminders_paused_until?: string | null;
   truck_id: string;
   tenant_id: string | null;
   maintenance_type: string;

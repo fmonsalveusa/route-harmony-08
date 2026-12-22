@@ -17,11 +17,16 @@ const json = (body: unknown, status = 200) =>
 async function notify(supabase: any, maintenanceId: string, status: string, claimDaily = false, manual = false): Promise<Record<string, unknown>> {
   const { data: item } = await supabase
     .from("truck_maintenance")
-    .select("id, tenant_id, truck_id, maintenance_type, interval_miles, miles_accumulated, next_due_date")
+    .select("id, tenant_id, truck_id, maintenance_type, interval_miles, miles_accumulated, next_due_date, reminders_paused_until")
     .eq("id", maintenanceId)
     .maybeSingle();
   if (!item) return { skipped: "Maintenance not found" };
   if (!manual && !(await isEnabled(supabase, item.tenant_id, "wa_maintenance_alerts"))) return { skipped: "disabled" };
+  // Avisos pausados hasta una fecha (incluida): solo frena los automáticos y el "enviar a todos";
+  // el botón "Recordatorio" de la tarjeta sí envía
+  if (!manual && item.reminders_paused_until && item.reminders_paused_until >= todayET()) {
+    return { skipped: `paused until ${item.reminders_paused_until}` };
+  }
 
   const { data: truck } = await supabase
     .from("trucks").select("unit_number").eq("id", item.truck_id).maybeSingle();

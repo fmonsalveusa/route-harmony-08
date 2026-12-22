@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Pencil, Trash2, RotateCcw, History, Calendar, Gauge, DollarSign, MessageCircle, Loader2 } from 'lucide-react';
+import { Pencil, Trash2, RotateCcw, History, Calendar, Gauge, DollarSign, MessageCircle, Loader2, BellOff, X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Input } from '@/components/ui/input';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -36,6 +39,19 @@ export function MaintenanceCard({ item, onEdit, onDelete, onLogService, onViewHi
     } finally {
       setReminding(false);
     }
+  };
+  // Pausar los avisos automáticos de WhatsApp hasta una fecha (driver de vacaciones, camión parado)
+  const qc = useQueryClient();
+  const todayEt = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const pausedUntil = item.reminders_paused_until && item.reminders_paused_until >= todayEt ? item.reminders_paused_until : null;
+  const [pauseOpen, setPauseOpen] = useState(false);
+  const [pauseDate, setPauseDate] = useState('');
+  const setPause = async (date: string | null) => {
+    const { error } = await supabase.from('truck_maintenance').update({ reminders_paused_until: date } as any).eq('id', item.id);
+    if (error) { toast.error('No se guardó', { description: error.message }); return; }
+    toast.success(date ? `Avisos pausados hasta el ${formatDate(date)}` : 'Avisos reactivados');
+    setPauseOpen(false);
+    qc.invalidateQueries();
   };
   const isRecurring = !!(item.interval_miles || item.interval_days);
 
@@ -139,6 +155,29 @@ export function MaintenanceCard({ item, onEdit, onDelete, onLogService, onViewHi
             {reminding ? <Loader2 className="h-3 w-3 animate-spin" /> : <MessageCircle className="h-3 w-3" />} Recordatorio
           </Button>
         )}
+        {item.status !== 'ok' && (pausedUntil ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#f1f3f4] px-2 py-1 text-[11px] font-medium text-[#444746]"
+            title="Los avisos automáticos de WhatsApp no salen hasta esa fecha (incluida)">
+            <BellOff className="h-3 w-3" /> Pausado hasta {formatDate(pausedUntil)}
+            <button type="button" onClick={() => setPause(null)} title="Reactivar avisos" className="ml-0.5 rounded-full hover:bg-black/10 p-0.5">
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        ) : (
+          <Popover open={pauseOpen} onOpenChange={setPauseOpen}>
+            <PopoverTrigger asChild>
+              <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" title="Pausar los avisos automáticos de WhatsApp hasta una fecha">
+                <BellOff className="h-3 w-3" /> Pausar avisos
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-64 space-y-2">
+              <p className="text-sm font-medium">Pausar avisos hasta</p>
+              <p className="text-[11px] text-muted-foreground">El driver no recibe el recordatorio diario hasta esa fecha (incluida). Después vuelve solo.</p>
+              <Input type="date" min={todayEt} value={pauseDate} onChange={e => setPauseDate(e.target.value)} className="h-8" />
+              <Button size="sm" className="w-full h-8" disabled={!pauseDate} onClick={() => setPause(pauseDate)}>Pausar</Button>
+            </PopoverContent>
+          </Popover>
+        ))}
         <div className="ml-auto flex gap-1">
           <Button size="sm" variant="ghost" className="h-8 px-2.5 gap-1 rounded-full text-xs font-medium" onClick={onEdit}>
             <Pencil className="h-3.5 w-3.5" /> Editar
