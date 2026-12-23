@@ -78,12 +78,10 @@ export default defineConfig(({ mode }) => ({
           // UI components & icons
           'vendor-ui': ['lucide-react', '@radix-ui/react-dialog', '@radix-ui/react-select',
             '@radix-ui/react-tabs', '@radix-ui/react-tooltip', '@radix-ui/react-dropdown-menu'],
-          // Charts
-          'vendor-charts': ['recharts'],
           // Maps
           'vendor-maps': ['leaflet', 'react-leaflet', '@react-leaflet/core'],
           // Data & utilities
-          'vendor-utils': ['@tanstack/react-query', 'date-fns', 'jspdf'],
+          'vendor-utils': ['@tanstack/react-query', 'date-fns'],
         },
       },
     },

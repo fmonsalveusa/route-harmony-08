@@ -281,6 +281,13 @@ Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/componen
 - **Driver a Inactive** = se apagan solas sus deducciones recurrentes, y las de su investor si ya no le queda ningún driver activo (trigger `trg_deductions_off_on_driver_inactive`). No se borran; al reactivar al driver hay que encenderlas a mano.
 - En Recurring Deductions el investor va con el id de `investors` (antes se guardaba el del driver y nunca se aplicaba).
 
+## Velocidad: páginas separadas y GPS (2026-12-23)
+
+- **Cada página se descarga al abrirla:** en `src/App.tsx` van con `lazyPage` (`src/lib/lazyPage.ts`), nunca con `import` directo. Página nueva = `lazyPage` + ruta + su línea en `STAFF_PAGES`. Si el archivo ya no existe porque se publicó otra versión, recarga la app una sola vez.
+- **La app del driver va en un solo bloque** (`src/pages/driver-app/DriverApp.tsx`, con sus rutas) para que cambiar de pantalla no dependa de la señal. No partirla por pantallas.
+- Los PDF (`jspdf`, `pdf-lib`, `pdfjs`) y las gráficas pesan mucho: no importarlos desde `AppLayout`, `App` ni nada que cargue en todas las páginas, ni ponerlos en `manualChunks`.
+- **Ubicaciones en vivo:** usar `useDriverLocations` / `useActiveDriverIds` (`src/hooks/useDriverLocations.ts`): cada señal actualiza solo a ese driver. No volver a pedir la tabla completa con cada señal.
+
 ## Avisos de GPS y libro electrónico (2026-12-16)
 
 Solo los ve el equipo (popup + campanita); al driver NO se le manda nada automático (decisión de Fran). Al hacer clic se abre `DriverSignalDialog.tsx`: mensaje editable y botón "Avisar al driver" (su grupo de WhatsApp), Llamar o Tracking.

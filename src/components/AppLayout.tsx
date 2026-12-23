@@ -1,4 +1,4 @@
-import { ReactNode, useState, useEffect, useRef } from 'react';
+import { ReactNode, Suspense, useState, useEffect, useRef } from 'react';
 import logoImg from '@/assets/logo.png';
 import { useAuth } from '@/contexts/AuthContext';
 import { Link, useLocation } from 'react-router-dom';
@@ -404,7 +404,10 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
 
         {/* Page content */}
         <main ref={mainRef} className="flex-1 overflow-y-auto p-4 lg:p-6 pb-[88px] lg:pb-6 bg-white dark:bg-background">
-          {children}
+          {/* El menú se queda fijo mientras se descarga la página */}
+          <Suspense fallback={<div className="flex justify-center py-24"><div className="animate-spin rounded-full h-8 w-8 border-2 border-muted border-t-foreground" /></div>}>
+            {children}
+          </Suspense>
         </main>
       </div>
 

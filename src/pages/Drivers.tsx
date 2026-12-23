@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { FilterChip, ClearFiltersButton, SEARCH_PILL } from '@/components/FilterChip';
 import { StatusChipSelect } from '@/components/StatusChipSelect';
 import { ServiceTypeBadge } from '@/components/ServiceTypeBadge';
@@ -20,15 +20,19 @@ import { DriverFormDialog } from '@/components/DriverFormDialog';
 import { DriverDetailDialog } from '@/components/DriverDetailDialog';
 import { DriverDetailPanel } from '@/components/DriverDetailPanel';
 import { useEldStatus, EldBadge } from '@/components/EldStatus';
-import { DispatchServiceClientsSection } from '@/components/DispatchServiceClientsSection';
-import { TerminationLetterDialog } from '@/components/TerminationLetterDialog';
+import { lazyPage } from '@/lib/lazyPage';
 import { CreateAccessButton } from '@/components/CreateAccessButton';
 import { toast } from '@/hooks/use-toast';
 import { ExpiryIndicators } from '@/components/ExpiryIndicators';
+import { useActiveDriverIds } from '@/hooks/useDriverLocations';
 import { supabase } from '@/integrations/supabase/client';
 import { formatPhone } from '@/lib/phoneUtils';
 import { useSearchParams } from 'react-router-dom';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+
+// Llevan los generadores de PDF (pesados): se descargan solo al usarlos
+const DispatchServiceClientsSection = lazyPage(() => import('@/components/DispatchServiceClientsSection').then(m => ({ default: m.DispatchServiceClientsSection })));
+const TerminationLetterDialog = lazyPage(() => import('@/components/TerminationLetterDialog').then(m => ({ default: m.TerminationLetterDialog })));
 
 const driverStatusColor = (status: string) => {
   switch (status) {
@@ -129,8 +133,11 @@ const Drivers = () => {
     }
   }, [profile?.email, dispatchers]);
 
-  const [activeDriverIds, setActiveDriverIds] = useState<Set<string>>(new Set());
+  const activeDriverIds = useActiveDriverIds('drivers-page-locations');
   const [terminationDriver, setTerminationDriver] = useState<DbDriver | null>(null);
+  // Se monta la primera vez que se abre y queda montada, como antes
+  const terminationUsed = useRef(false);
+  if (terminationDriver) terminationUsed.current = true;
   const [tenantName, setTenantName] = useState('');
 
   // Fetch tenant name for termination letter
@@ -140,36 +147,6 @@ const Drivers = () => {
       if (data) setTenantName((data as any).name);
     };
     fetchTenant();
-  }, []);
-
-  // Fetch driver_locations for GPS active indicator
-  useEffect(() => {
-    const fetchLocations = async () => {
-      const { data } = await supabase.from('driver_locations').select('driver_id, updated_at');
-      if (data) {
-        const now = Date.now();
-        const active = new Set(
-          (data as any[]).filter(d => now - new Date(d.updated_at).getTime() < 5 * 60 * 1000).map(d => d.driver_id)
-        );
-        setActiveDriverIds(active);
-      }
-    };
-    fetchLocations();
-
-    const channel = supabase
-      .channel('drivers-page-locations')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_locations' }, () => {
-        fetchLocations();
-      })
-      .subscribe();
-
-    // Refresh every 60s to re-evaluate the 5-min window
-    const interval = setInterval(fetchLocations, 60000);
-
-    return () => {
-      supabase.removeChannel(channel);
-      clearInterval(interval);
-    };
   }, []);
 
   const getTruckLabel = (id: string | null) => {
@@ -580,7 +557,9 @@ const Drivers = () => {
             </TabsContent>
           ))}
           <TabsContent value="dispatch_clients">
-            <DispatchServiceClientsSection />
+            <Suspense fallback={<p className="py-10 text-center text-sm text-muted-foreground">Cargando…</p>}>
+              <DispatchServiceClientsSection />
+            </Suspense>
           </TabsContent>
         </Tabs>
       )}
@@ -598,14 +577,18 @@ const Drivers = () => {
         onUpdateInvestor={updateDriverInvestor}
       />
       <DriverDetailDialog open={!!detailDriver} onOpenChange={open => !open && setDetailDriver(null)} driver={detailDriver} truckLabel={detailDriver ? getTruckLabel(detailDriver.truck_id) : null} dispatcherName={detailDriver ? dispatchers.find(d => d.id === detailDriver.dispatcher_id)?.name || null : null} getDocSignedUrl={getDocSignedUrl} />
-      <TerminationLetterDialog
-        open={!!terminationDriver}
-        onOpenChange={open => !open && setTerminationDriver(null)}
-        driver={terminationDriver}
-        truck={terminationDriver ? getTruck(terminationDriver.truck_id) : null}
-        companyName={tenantName}
-        onSuccess={() => { refetch(); setTerminationDriver(null); }}
-      />
+      {terminationUsed.current && (
+        <Suspense fallback={null}>
+          <TerminationLetterDialog
+            open={!!terminationDriver}
+            onOpenChange={open => !open && setTerminationDriver(null)}
+            driver={terminationDriver}
+            truck={terminationDriver ? getTruck(terminationDriver.truck_id) : null}
+            companyName={tenantName}
+            onSuccess={() => { refetch(); setTerminationDriver(null); }}
+          />
+        </Suspense>
+      )}
       <AlertDialog open={!!truckToDeactivate} onOpenChange={open => !open && setTruckToDeactivate(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

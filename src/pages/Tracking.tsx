@@ -31,6 +31,7 @@ import { stopEta, type StopEta } from '@/lib/stopEta';
 import { getGpsHealth } from '@/lib/gpsHealth';
 import { getLoadAlerts } from '@/lib/loadAlerts';
 import { DriversTimelineCard } from '@/components/dashboard/DriversTimelineCard';
+import { useDriverLocations } from '@/hooks/useDriverLocations';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip as LeafletTooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -303,33 +304,13 @@ const Tracking = () => {
   };
 
   // Driver live locations
-  const [driverLocations, setDriverLocations] = useState<Array<{
-    driver_id: string; lat: number; lng: number; speed: number | null; heading: number | null; updated_at: string;
-  }>>([]);
+  const driverLocations = useDriverLocations('driver-locations-realtime');
 
   // Reloj de 1 minuto para que las ubicaciones pasen a "sin actualizar" sin recargar la página
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNowTick(Date.now()), 60 * 1000);
     return () => clearInterval(id);
-  }, []);
-
-  // Fetch driver locations + realtime
-  useEffect(() => {
-    const fetchLocations = async () => {
-      const { data } = await supabase.from('driver_locations').select('*');
-      if (data) setDriverLocations(data as any);
-    };
-    fetchLocations();
-
-    const channel = supabase
-      .channel('driver-locations-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_locations' }, () => {
-        fetchLocations();
-      })
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
   }, []);
 
   // Fetch all stops for active loads

@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
+import "leaflet/dist/leaflet.css"; // antes de index.css, que le cambia estilos
 import App from "./App.tsx";
 import "./index.css";
 

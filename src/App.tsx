@@ -5,54 +5,79 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
-import { AppLayout } from "@/components/AppLayout";
-import { DriverMobileLayout } from "@/components/driver-app/DriverMobileLayout";
+import { LoadingScreen } from "@/components/LoadingScreen";
+import { lazyPage } from "@/lib/lazyPage";
 import { supabase } from "@/integrations/supabase/client";
 import Auth from "./pages/Auth";
-import Dashboard from "./pages/Dashboard";
-import Loads from "./pages/Loads";
-import Fleet from "./pages/Fleet";
-import Drivers from "./pages/Drivers";
-import Investors from "./pages/Investors";
-import Dispatchers from "./pages/Dispatchers";
-import Payments from "./pages/Payments";
-import Invoices from "./pages/Invoices";
-import Companies from "./pages/Companies";
-import Tracking from "./pages/Tracking";
-import DriverRouteHistory from "./pages/DriverRouteHistory";
-import UsersPage from "./pages/UsersPage";
-import Expenses from "./pages/Expenses";
-import Performance from "./pages/Performance";
-import Maintenance from "./pages/Maintenance";
-import WhatsAppPage from "./pages/WhatsApp";
-import CRM from "./pages/CRM";
 import NotFound from "./pages/NotFound";
-import DriverOnboarding from "./pages/DriverOnboarding";
-import Booking from "./pages/Booking";
-import PublicTracking from "./pages/PublicTracking";
-import Install from "./pages/Install";
-import Landing from "./pages/Landing";
-import PrivacyPolicy from "./pages/PrivacyPolicy";
-import ExtensionPrivacy from "./pages/ExtensionPrivacy";
-import DeleteData from "./pages/DeleteData";
-import Documents from "./pages/Documents";
-import SigningUpload from "./pages/signing/Upload";
-import SigningSign from "./pages/signing/Sign";
-import SigningSignTemplate from "./pages/signing/SignTemplate";
-import SigningComplete from "./pages/signing/Complete";
 
-import DriverDashboard from "./pages/driver-app/DriverDashboard";
-import DriverLoads from "./pages/driver-app/DriverLoads";
-import DriverLoadDetail from "./pages/driver-app/DriverLoadDetail";
-import DriverPayments from "./pages/driver-app/DriverPayments";
-import DriverProfile from "./pages/driver-app/DriverProfile";
-import DriverTracking from "./pages/driver-app/DriverTracking";
-import InvestorLoads from "./pages/driver-app/InvestorLoads";
-import { DriverTrackingProvider } from "./contexts/DriverTrackingContext";
 import { isNativePlatform } from "./lib/nativeTracking";
 import { UpdatePrompt } from "./components/UpdatePrompt";
+
+// Cada página se descarga solo al abrirla (lazyPage). Auth y NotFound van en el inicio.
+const AppLayout = lazyPage(() => import("@/components/AppLayout").then(m => ({ default: m.AppLayout })));
+const DriverApp = lazyPage(() => import("./pages/driver-app/DriverApp"));
+const Dashboard = lazyPage(() => import("./pages/Dashboard"));
+const Loads = lazyPage(() => import("./pages/Loads"));
+const Fleet = lazyPage(() => import("./pages/Fleet"));
+const Drivers = lazyPage(() => import("./pages/Drivers"));
+const Investors = lazyPage(() => import("./pages/Investors"));
+const Dispatchers = lazyPage(() => import("./pages/Dispatchers"));
+const Payments = lazyPage(() => import("./pages/Payments"));
+const Invoices = lazyPage(() => import("./pages/Invoices"));
+const Companies = lazyPage(() => import("./pages/Companies"));
+const Tracking = lazyPage(() => import("./pages/Tracking"));
+const DriverRouteHistory = lazyPage(() => import("./pages/DriverRouteHistory"));
+const UsersPage = lazyPage(() => import("./pages/UsersPage"));
+const Expenses = lazyPage(() => import("./pages/Expenses"));
+const Performance = lazyPage(() => import("./pages/Performance"));
+const Maintenance = lazyPage(() => import("./pages/Maintenance"));
+const WhatsAppPage = lazyPage(() => import("./pages/WhatsApp"));
+const CRM = lazyPage(() => import("./pages/CRM"));
+const DriverOnboarding = lazyPage(() => import("./pages/DriverOnboarding"));
+const Booking = lazyPage(() => import("./pages/Booking"));
+const PublicTracking = lazyPage(() => import("./pages/PublicTracking"));
+const Install = lazyPage(() => import("./pages/Install"));
+const Landing = lazyPage(() => import("./pages/Landing"));
+const PrivacyPolicy = lazyPage(() => import("./pages/PrivacyPolicy"));
+const ExtensionPrivacy = lazyPage(() => import("./pages/ExtensionPrivacy"));
+const DeleteData = lazyPage(() => import("./pages/DeleteData"));
+const Documents = lazyPage(() => import("./pages/Documents"));
+const SigningUpload = lazyPage(() => import("./pages/signing/Upload"));
+const SigningSign = lazyPage(() => import("./pages/signing/Sign"));
+const SigningSignTemplate = lazyPage(() => import("./pages/signing/SignTemplate"));
+const SigningComplete = lazyPage(() => import("./pages/signing/Complete"));
+
+// La página con la que se abre la app se pide de una vez, sin esperar el login ni el menú
+const STAFF_PAGES: Record<string, { preload: () => void }> = {
+  "/dashboard": Dashboard,
+  "/loads": Loads,
+  "/fleet": Fleet,
+  "/drivers": Drivers,
+  "/investors": Investors,
+  "/dispatchers": Dispatchers,
+  "/payments": Payments,
+  "/invoices": Invoices,
+  "/companies": Companies,
+  "/tracking": Tracking,
+  "/expenses": Expenses,
+  "/performance": Performance,
+  "/maintenance": Maintenance,
+  "/whatsapp": WhatsAppPage,
+  "/crm": CRM,
+  "/users": UsersPage,
+  "/documents": Documents,
+  "/driver-route-history": DriverRouteHistory,
+};
+const openedAt = window.location.pathname;
+if (openedAt.startsWith("/driver/") || openedAt === "/driver" || isNativePlatform()) {
+  DriverApp.preload();
+} else if (STAFF_PAGES[openedAt]) {
+  AppLayout.preload();
+  STAFF_PAGES[openedAt].preload();
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -76,13 +101,6 @@ const withTimeout = <T,>(promise: PromiseLike<T>, fallback: T, label: string, ti
       }, timeoutMs);
     }),
   ]);
-
-const LoadingScreen = () => (
-  <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background text-foreground">
-    <div className="animate-spin rounded-full h-8 w-8 border-2 border-muted border-t-foreground" />
-    <p className="text-sm text-muted-foreground">Conectando...</p>
-  </div>
-);
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, loading, profile, role } = useAuth();
@@ -143,35 +161,6 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   return <AppLayout>{children}</AppLayout>;
 };
 
-const DriverWrapper = () => {
-  const { user, loading, role, profile } = useAuth();
-
-  if (loading) {
-    return <LoadingScreen />;
-  }
-
-  if (!user) return <Navigate to="/auth" replace />;
-
-  // Non-drivers/investors should not access the driver app
-  if (role && role !== 'driver' && role !== 'investor') {
-    return <Navigate to="/dashboard" replace />;
-  }
-
-  return (
-    <DriverTrackingProvider>
-      <DriverMobileLayout>
-        <Outlet />
-      </DriverMobileLayout>
-    </DriverTrackingProvider>
-  );
-};
-
-// Router de loads — driver ve sus cargas, investor ve cargas de solo lectura
-const InvestorLoadsRouter = () => {
-  const { role } = useAuth();
-  return role === 'investor' ? <InvestorLoads /> : <DriverLoads />;
-};
-
 const AppRoutes = () => {
   const { user, loading, role } = useAuth();
 
@@ -199,14 +188,7 @@ const AppRoutes = () => {
       <Route path="/delete-data" element={<DeleteData />} />
 
       {/* Driver mobile routes */}
-      <Route path="/driver" element={<DriverWrapper />}>
-        <Route index element={<DriverDashboard />} />
-        <Route path="loads" element={<InvestorLoadsRouter />} />
-        <Route path="loads/:loadId" element={<DriverLoadDetail />} />
-        <Route path="payments" element={<DriverPayments />} />
-        <Route path="profile" element={<DriverProfile />} />
-        <Route path="tracking" element={<DriverTracking />} />
-      </Route>
+      <Route path="/driver/*" element={<DriverApp />} />
 
       {/* App routes */}
       <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
@@ -219,7 +201,7 @@ const AppRoutes = () => {
       <Route path="/invoices" element={<ProtectedRoute><Invoices /></ProtectedRoute>} />
       <Route path="/companies" element={<ProtectedRoute><Companies /></ProtectedRoute>} />
       <Route path="/tracking" element={<ProtectedRoute><Tracking /></ProtectedRoute>} />
-      <Route path="/driver-route-history" element={<ProtectedRoute><Suspense fallback={<LoadingScreen />}><DriverRouteHistory /></Suspense></ProtectedRoute>} />
+      <Route path="/driver-route-history" element={<ProtectedRoute><DriverRouteHistory /></ProtectedRoute>} />
       <Route path="/expenses" element={<ProtectedRoute><Expenses /></ProtectedRoute>} />
       <Route path="/performance" element={<ProtectedRoute><Performance /></ProtectedRoute>} />
       <Route path="/maintenance" element={<ProtectedRoute><Maintenance /></ProtectedRoute>} />
@@ -250,7 +232,9 @@ const App = () => {
             <AuthProvider>
               <BrowserRouter>
                 <ErrorBoundary>
-                  <AppRoutes />
+                  <Suspense fallback={<LoadingScreen />}>
+                    <AppRoutes />
+                  </Suspense>
                 </ErrorBoundary>
               </BrowserRouter>
             </AuthProvider>
