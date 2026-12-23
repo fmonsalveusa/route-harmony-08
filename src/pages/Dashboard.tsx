@@ -74,7 +74,13 @@ const AdminDashboard = () => {
     (driverFilter === 'all' || l.driver_id === driverFilter),
   );
 
-  const totalRevenue = filteredLoads.filter(l => l.status !== 'cancelled').reduce((s, l) => s + l.total_rate, 0);
+  // Revenue y Month-to-date no cuentan Dispatch Service (igual que Weekly Production),
+  // salvo que se elija un driver en el filtro: ahí Revenue es lo de ese driver
+  const isOwnRevenue = (l: { status: string; service_type?: string | null }) =>
+    l.status !== 'cancelled' && l.service_type !== 'dispatch_service';
+  const totalRevenue = filteredLoads
+    .filter(l => driverFilter !== 'all' ? l.status !== 'cancelled' : isOwnRevenue(l))
+    .reduce((s, l) => s + l.total_rate, 0);
   const pendingPayments = payments.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0);
   const activeLoads = loads.filter(l => !['delivered', 'paid', 'tonu', 'cancelled'].includes(l.status)).length;
   const trucksWithActiveLoad = new Set(
@@ -84,9 +90,9 @@ const AdminDashboard = () => {
 
   const now = new Date();
 
-  // Month-to-date revenue (current month, all loads regardless of filters)
+  // Month-to-date revenue (current month, regardless of filters, sin Dispatch Service)
   const monthToDateRevenue = loads.filter(l => {
-    if (l.status === 'cancelled') return false;
+    if (!isOwnRevenue(l)) return false;
     if (!l.pickup_date) return false;
     const d = new Date(l.pickup_date + 'T00:00:00');
     return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
