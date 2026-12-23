@@ -298,6 +298,8 @@ Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/componen
 - **Driver a Inactive** = se apagan solas sus deducciones recurrentes, y las de su investor si ya no le queda ningún driver activo (trigger `trg_deductions_off_on_driver_inactive`). No se borran; al reactivar al driver hay que encenderlas a mano.
 - En Recurring Deductions el investor va con el id de `investors` (antes se guardaba el del driver y nunca se aplicaba).
 
+- **Reporte anual (1099):** clic en el ajuste de una persona abre el desglose por concepto; "Exportar CSV" trae una columna por concepto y "Exportar ajustes" un renglón por ajuste. Los conceptos salen de `src/lib/adjustmentBreakdown.ts` (los "Other" se reconocen por su descripción).
+
 ## Velocidad: páginas separadas y GPS (2026-12-23)
 
 - **Cada página se descarga al abrirla:** en `src/App.tsx` van con `lazyPage` (`src/lib/lazyPage.ts`), nunca con `import` directo. Página nueva = `lazyPage` + ruta + su línea en `STAFF_PAGES`. Si el archivo ya no existe porque se publicó otra versión, recarga la app una sola vez.

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Download, FileText, Loader2, Pencil, Sparkles } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { ChevronDown, Download, FileText, Loader2, Pencil, Sparkles } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { getTenantId } from '@/hooks/useTenantId';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { adjustmentConcept, groupAdjustments, type AdjItem } from '@/lib/adjustmentBreakdown';
 
 type RecipientType = 'driver' | 'investor' | 'dispatcher';
 
@@ -27,6 +28,7 @@ interface Row {
   emptyMiles: number;
   gross: number;
   adjustments: number;
+  adjItems: AdjItem[];
   net: number;
 }
 
@@ -81,11 +83,12 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
   const [company, setCompany] = useState('all');
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(false);
-  const [data, setData] = useState<{ payments: any[]; adj: Record<string, number>; loads: Record<string, any>; people: Record<string, any> } | null>(null);
+  const [data, setData] = useState<{ payments: any[]; adj: Record<string, any[]>; loads: Record<string, any>; people: Record<string, any> } | null>(null);
   const [taxMap, setTaxMap] = useState<Record<string, TaxInfo>>({});
   const [editing, setEditing] = useState<Row | null>(null);
   const [readingW9, setReadingW9] = useState(false);
   const [reload, setReload] = useState(0);
+  const [openRow, setOpenRow] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -99,7 +102,7 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
     (async () => {
       try {
         const payments = await fetchAll<any>((from, to) => supabase
-          .from('payments').select('id, load_id, recipient_id, recipient_name, amount, payment_date')
+          .from('payments').select('id, load_id, load_reference, recipient_id, recipient_name, amount, payment_date')
           .eq('status', 'paid').eq('recipient_type', type)
           .gte('payment_date', `${year}-01-01`).lte('payment_date', `${year}-12-31T23:59:59`)
           .order('payment_date').range(from, to));
@@ -108,7 +111,7 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
         const recipientIds = [...new Set(payments.map(p => p.recipient_id).filter(Boolean))] as string[];
         const table = type === 'driver' ? 'drivers' : type === 'investor' ? 'investors' : 'dispatchers';
         const [adjRows, loadRows, peopleRows, taxRows] = await Promise.all([
-          fetchByIds<any>(ids, c => supabase.from('payment_adjustments' as any).select('payment_id, adjustment_type, amount').in('payment_id', c)),
+          fetchByIds<any>(ids, c => supabase.from('payment_adjustments' as any).select('payment_id, adjustment_type, reason, description, amount').in('payment_id', c)),
           fetchByIds<any>(loadIds, c => supabase.from('loads').select('id, miles, empty_miles, company_id').in('id', c)),
           fetchByIds<any>(recipientIds, c => supabase.from(table as any).select('*').in('id', c)),
           // Solo admin y accounting la pueden leer; para el resto llega vacía
@@ -121,8 +124,8 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
         }
         for (const t of taxRows) tax[t.recipient_id] = { entity_type: t.entity_type, legal_name: t.legal_name, tax_id: t.tax_id };
         if (!cancelled) setTaxMap(tax);
-        const adj: Record<string, number> = {};
-        for (const a of adjRows) adj[a.payment_id] = (adj[a.payment_id] ?? 0) + (a.adjustment_type === 'addition' ? Number(a.amount) : -Number(a.amount));
+        const adj: Record<string, any[]> = {};
+        for (const a of adjRows) (adj[a.payment_id] ??= []).push(a);
         if (!cancelled) setData({
           payments, adj,
           loads: Object.fromEntries(loadRows.map(l => [l.id, l])),
@@ -174,11 +177,17 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
           name: (person?.name ?? p.recipient_name ?? '—').trim(),
           serviceType: SERVICE[person?.service_type] ?? person?.service_type ?? '',
           email: person?.email ?? '', address: person?.address ?? '',
-          payments: 0, loads: 0, loadedMiles: 0, emptyMiles: 0, gross: 0, adjustments: 0, net: 0, loadSet: new Set(),
+          payments: 0, loads: 0, loadedMiles: 0, emptyMiles: 0, gross: 0, adjustments: 0, adjItems: [], net: 0, loadSet: new Set(),
         };
         map.set(key, r);
       }
-      const amount = Number(p.amount) || 0, a = data.adj[p.id] ?? 0;
+      const amount = Number(p.amount) || 0, items: AdjItem[] = (data.adj[p.id] ?? []).map(x => ({
+        date: String(p.payment_date ?? '').slice(0, 10), load: p.load_reference ?? '',
+        concept: adjustmentConcept(x.reason, x.description), description: (x.description ?? '').trim(),
+        amount: x.adjustment_type === 'addition' ? Number(x.amount) : -Number(x.amount),
+      }));
+      const a = items.reduce((s, x) => s + x.amount, 0);
+      r.adjItems.push(...items);
       r.payments += 1;
       r.gross += amount;
       r.adjustments += a;
@@ -226,22 +235,34 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
   const companyName = company === 'all' ? 'Todas' : companies.find(c => c.id === company)?.name ?? '';
   const showMiles = type === 'driver';
 
-  const exportCsv = () => {
+  const concepts = useMemo(() => groupAdjustments(rows.flatMap(r => r.adjItems)), [rows]);
+
+  const downloadCsv = (name: string, table: unknown[][]) => {
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const url = URL.createObjectURL(new Blob(['\uFEFF' + table.map(l => l.map(q).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${name}-${type}s-${year}-${companyName.replace(/\s+/g, '-').toLowerCase()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Un renglón por ajuste, para el contador
+  const exportAdjustments = () => downloadCsv('ajustes', [
+    ['Nombre', 'Fecha de pago', 'Carga', 'Concepto', 'Descripción', 'Monto'],
+    ...rows.flatMap(r => r.adjItems.map(i => [r.name, i.date, i.load, i.concept, i.description, i.amount.toFixed(2)])),
+  ]);
+
+  const exportCsv = () => {
     const head = ['Nombre', ...(type === 'driver' ? ['Tipo'] : []), 'Persona / Compañía', 'Nombre legal', 'SSN / EIN', 'Email', 'Dirección', 'Pagos', 'Cargas',
-      ...(showMiles ? ['Millas cargadas', 'Millas vacías', 'Millas totales'] : []), 'Total bruto', 'Ajustes', 'Total neto'];
+      ...(showMiles ? ['Millas cargadas', 'Millas vacías', 'Millas totales'] : []), 'Total bruto', ...concepts.map(c => c.concept), 'Total ajustes', 'Total neto'];
     const lines = rows.map(r => [r.name, ...(type === 'driver' ? [r.serviceType] : []),
       r.tax ? (r.tax.entity_type === 'business' ? 'Compañía' : 'Persona') : '', r.tax?.legal_name ?? '', fmtTaxId(r.tax),
       r.email, r.address, r.payments, r.loads,
       ...(showMiles ? [Math.round(r.loadedMiles), Math.round(r.emptyMiles), Math.round(r.loadedMiles + r.emptyMiles)] : []),
-      r.gross.toFixed(2), r.adjustments.toFixed(2), r.net.toFixed(2)].map(q).join(','));
-    const csv = '﻿' + [head.map(q).join(','), ...lines].join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `reporte-anual-${type}s-${year}-${companyName.replace(/\s+/g, '-').toLowerCase()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+      r.gross.toFixed(2), ...concepts.map(c => r.adjItems.reduce((s, i) => i.concept === c.concept ? s + i.amount : s, 0).toFixed(2)),
+      r.adjustments.toFixed(2), r.net.toFixed(2)]);
+    downloadCsv('reporte-anual', [head, ...lines]);
   };
 
   return (
@@ -250,7 +271,7 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[22px] leading-7 font-normal text-[#1f1f1f] dark:text-foreground"><FileText className="h-5 w-5" /> Reporte anual (1099)</DialogTitle>
           <DialogDescription>
-            Lo pagado en el año según la fecha de pago (solo pagos en estado Paid). Neto = bruto ± ajustes. Las millas son las de las cargas pagadas.
+            Lo pagado en el año según la fecha de pago (solo pagos en estado Paid). Neto = bruto ± ajustes; haz clic en el ajuste para ver el desglose. Las millas son las de las cargas pagadas.
           </DialogDescription>
         </DialogHeader>
 
@@ -285,6 +306,9 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
           <Button variant="outline" size="sm" className={`${type === 'driver' ? '' : 'ml-auto '}gap-1.5`} onClick={exportCsv} disabled={loading || rows.length === 0}>
             <Download className="h-4 w-4" /> Exportar CSV
           </Button>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={exportAdjustments} disabled={loading || concepts.length === 0} title="Un renglón por cada ajuste: fecha, carga, concepto, descripción y monto">
+            <Download className="h-4 w-4" /> Exportar ajustes
+          </Button>
         </div>
 
         <div className="flex-1 overflow-auto rounded-md border">
@@ -307,7 +331,8 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
               </thead>
               <tbody>
                 {rows.map(r => (
-                  <tr key={r.key} className="border-t">
+                  <Fragment key={r.key}>
+                  <tr className="border-t">
                     <td className="p-2">
                       <p className="font-medium">{r.name}</p>
                       {(r.serviceType || r.email) && <p className="text-xs text-muted-foreground">{[r.serviceType, r.email].filter(Boolean).join(' · ')}</p>}
@@ -337,9 +362,21 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
                       <td className="p-2 text-right tabular-nums font-medium">{int(r.loadedMiles + r.emptyMiles)}</td>
                     </>}
                     <td className="p-2 text-right tabular-nums">{money(r.gross)}</td>
-                    <td className={`p-2 text-right tabular-nums ${r.adjustments < 0 ? 'text-destructive' : ''}`}>{money(r.adjustments)}</td>
+                    <td className={`p-2 text-right tabular-nums ${r.adjustments < 0 ? 'text-destructive' : ''}`}>
+                      {r.adjItems.length > 0 ? (
+                        <button type="button" className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 hover:bg-[#e8f0fe] dark:hover:bg-muted" aria-expanded={openRow === r.key} title="Ver desglose" onClick={() => setOpenRow(k => k === r.key ? null : r.key)}>
+                          {money(r.adjustments)} <ChevronDown className={`h-3.5 w-3.5 transition-transform ${openRow === r.key ? 'rotate-180' : ''}`} />
+                        </button>
+                      ) : money(r.adjustments)}
+                    </td>
                     <td className="p-2 text-right tabular-nums font-semibold">{money(r.net)}</td>
                   </tr>
+                  {openRow === r.key && (
+                    <tr className="bg-white dark:bg-card">
+                      <td colSpan={showMiles ? 9 : 6} className="px-4 py-3"><AdjustmentBreakdown items={r.adjItems} /></td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
               <tfoot className="sticky bottom-0 bg-muted font-semibold">
@@ -363,6 +400,32 @@ export function AnnualPaymentsReportDialog({ open, onOpenChange }: { open: boole
       </DialogContent>
       {editing && <TaxInfoDialog row={editing} onClose={() => setEditing(null)} onSave={t => saveTax(editing, t)} />}
     </Dialog>
+  );
+}
+
+/** Ajustes de una persona por concepto; cada concepto abre sus renglones (fecha, carga, descripción) */
+function AdjustmentBreakdown({ items }: { items: AdjItem[] }) {
+  return (
+    <div className="space-y-1">
+      {groupAdjustments(items).map(g => (
+        <details key={g.concept} className="rounded-lg border px-3 py-1.5">
+          <summary className="flex cursor-pointer items-center justify-between gap-3 text-sm">
+            <span>{g.concept} <span className="text-xs text-muted-foreground">({g.count})</span></span>
+            <span className={`tabular-nums font-medium ${g.total < 0 ? 'text-destructive' : ''}`}>{money(g.total)}</span>
+          </summary>
+          <div className="mt-1.5 space-y-1 border-t pt-1.5 text-xs">
+            {g.items.map((i, n) => (
+              <div key={n} className="grid grid-cols-[80px_140px_1fr_90px] gap-2">
+                <span className="tabular-nums text-muted-foreground">{i.date}</span>
+                <span className="truncate" title={i.load}>{i.load ? `#${i.load}` : 'Sin carga'}</span>
+                <span className="text-muted-foreground">{i.description || '—'}</span>
+                <span className="text-right tabular-nums">{money(i.amount)}</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      ))}
+    </div>
   );
 }
 
