@@ -61,7 +61,7 @@
 - `src/contexts/AuthContext.tsx` — Autenticación (SENSIBLE — no reinicia al cambiar de pestaña)
 - `src/contexts/DriverTrackingContext.tsx` — Lógica de tracking GPS
 - `src/hooks/useLoads.ts` — Hook de cargas (LOADS_SELECT define qué campos se traen)
-- `src/hooks/useLoadStops.ts` — Hook de paradas (saveStops recrea stops al editar)
+- `src/hooks/useLoadStops.ts` — Hook de paradas (saveStops actualiza sin borrar: `save_load_stops`)
 - `src/hooks/usePodDocuments.ts` — Hook de fotos/documentos de parada
 - `src/hooks/useTruckMaintenance.ts` — Hook de mantenimiento (cálculo por odómetro)
 - `src/lib/nativeTracking.ts` — Plugin GPS background (@capgo/background-geolocation)
@@ -93,8 +93,9 @@
 
 ### load_stops
 - `id`, `load_id`, `stop_type` (pickup/delivery), `address`, `stop_order`, `date`, `time` (TEXT), `photos` (JSONB), `tenant_id`
-- ⚠️ Al editar una carga, los stops se BORRAN y RECREAN con nuevos IDs. El código migra `pod_documents` por `stop_order` (no por address, porque puede haber paradas con la misma dirección)
-- **Orden de paradas** (2026-12-07): el formulario agrupa Pick Up / Delivery y "Agregar Pick Up" inserta después del último pickup, así que todo quedaba P→P→D→D. Con más de 2 paradas sale "Orden de la ruta" (`LoadFormDialog.tsx`, `moveStop`) con flechas ↑↓ para el orden real (ej. #2835704: P1 Rocky Mount → D1 West Nyack → P2 West Nyack → D2 Rocky Mount). Al reordenar, cada parada lleva su `origOrder` → `saveStops` recibe `source_order` y las fotos (`photos`), llegada/salida y `pod_documents` siguen a su parada. El detalle, el driver app y Tracking muestran por `stop_order`.
+- **Al editar una carga las paradas NO se borran** (2026-12-23): `saveStops` llama a la función SQL `save_load_stops` (todo o nada), que actualiza cada parada con su mismo `id`, agrega las nuevas y quita solo las quitadas (sus fotos pasan a otra del mismo tipo). Fotos, POD, llegada/salida y detention quedan en su sitio. Si cambia la dirección se limpian ubicación y llegada/salida. Millas y ruta solo se borran si cambió el recorrido. Si alguien cambió las paradas mientras se editaba, no guarda y avisa. Nunca volver a borrar y recrear `load_stops`: así se perdían las fotos.
+- Al volver a leer el RC en una carga existente, `keepStopIds` (`src/lib/matchStops.ts`) le pasa a cada parada leída el `id` de la que ya estaba.
+- **Orden de paradas** (2026-12-07): el formulario agrupa Pick Up / Delivery y "Agregar Pick Up" inserta después del último pickup, así que todo quedaba P→P→D→D. Con más de 2 paradas sale "Orden de la ruta" (`LoadFormDialog.tsx`, `moveStop`) con flechas ↑↓ para el orden real (ej. #2835704: P1 Rocky Mount → D1 West Nyack → P2 West Nyack → D2 Rocky Mount). Al reordenar, cada parada conserva su `id`, así que sus fotos y llegada/salida la siguen. El detalle, el driver app y Tracking muestran por `stop_order`.
 
 ### pod_documents
 - `id`, `load_id`, `stop_id`, `file_url`, `file_name`, `file_type`, `tenant_id`, `created_at`
@@ -203,9 +204,9 @@ DAT Driver Tabs se instala desde la Chrome Web Store (se actualiza sola). El Asi
 
 1. **Background GPS** — El plugin `@capgo/background-geolocation` está instalado y el código escrito, pero el foreground service no arranca (la notificación persistente no aparece). El tracking solo funciona con la app abierta. Pendiente: crear ícono de notificación compatible con Android Studio y diagnosticar con logs nativos (logcat).
 
-2. **Fotos duplicadas en paradas con misma dirección** — Fix de código aplicado (`useLoadStops.ts` migra por `stop_order` en vez de `address`), pero se revirtió para no arriesgar. Pendiente reaplicar con cuidado.
+2. **Fotos en paradas con la misma dirección** — Resuelto el 2026-12-23 (las paradas conservan su `id`).
 
-3. **Fotos desaparecidas en algunas cargas** — Algunas cargas pierden sus fotos/BOL. Causa desconocida. Necesita investigación con logs.
+3. **Fotos desaparecidas en algunas cargas** — Causa encontrada y corregida el 2026-12-23: al editar se recreaban las paradas y algunos `pod_documents` quedaban con el `stop_id` viejo. Hay 290 así, casi todos de abril a agosto de 2026 (siguen en la tabla, no se ven en la carga).
 
 4. **Optimización useLoads** — Pendientes técnicos: quitar `route_geometry` del select, optimizar realtime con cache local, `WeeklyRatesChart` cachear 9 semanas previas.
 

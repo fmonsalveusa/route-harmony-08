@@ -10,7 +10,7 @@ import { Progress } from '@/components/ui/progress';
 import { Upload, FileText, Loader2, CheckCircle, AlertCircle, Eye, Download, X, Plus, Trash2, FileSignature, MapPin, User, DollarSign, ArrowUp, ArrowDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
-import { deleteLoadRoute } from '@/lib/loadRoute';
+import { keepStopIds } from '@/lib/matchStops';
 import { useToast } from '@/hooks/use-toast';
 import { useTrucks } from '@/hooks/useTrucks';
 import { useDrivers } from '@/hooks/useDrivers';
@@ -33,8 +33,8 @@ interface StopEntry {
   time: string;
   shipper?: string;
   consignee?: string;
-  /** stop_order guardado (cargas existentes): al reordenar, las fotos siguen a su parada */
-  origOrder?: number;
+  /** Parada ya guardada: se actualiza en su sitio (sus fotos, POD y llegada la siguen) */
+  id?: string;
 }
 
 interface LoadFormData {
@@ -156,7 +156,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
   const { drivers } = useDrivers();
   const { dispatchers } = useDispatchers();
   const { companies } = useCompanies();
-  const { stops: existingStops, fetchStops, saveStops } = useLoadStops(editLoad?.id);
+  const { stops: existingStops, loading: stopsLoading, fetchStops, saveStops } = useLoadStops(editLoad?.id);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rcOriginalFileInputRef = useRef<HTMLInputElement>(null);
   const [formData, setFormData] = useState<LoadFormData>(emptyForm);
@@ -336,9 +336,20 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
     if (driver.status !== 'available') setSelectedStatus('planned');
   }, [open, editLoad?.id, presetDriverId, drivers.length, companies]);
 
+  // Al abrir una carga se piden sus paradas de nuevo (la copia guardada puede tener hasta 5 minutos)
+  const stopsTouched = useRef(false);
+  const knownStopIds = useRef<string[]>([]);
+  useEffect(() => {
+    stopsTouched.current = false;
+    knownStopIds.current = [];
+    if (open && editLoad?.id) fetchStops(editLoad.id).catch(() => {});
+  }, [open, editLoad?.id, fetchStops]);
+
   // Sync stop entries separately when existingStops load
   useEffect(() => {
-    if (!open || !editLoad) return;
+    // Si el usuario ya tocó las paradas, una actualización de fondo no le pisa lo escrito
+    if (!open || !editLoad || stopsTouched.current) return;
+    knownStopIds.current = existingStops.map(s => s.id);
     if (existingStops.length > 0) {
       setStopEntries(existingStops.map(s => ({
         stop_type: s.stop_type as 'pickup' | 'delivery',
@@ -348,7 +359,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
         // Sin esto, al guardar la edición se borraban los nombres de shipper/receiver
         shipper: s.shipper || '',
         consignee: s.consignee || '',
-        origOrder: s.stop_order,
+        id: s.id,
       })));
     } else {
       setStopEntries([
@@ -392,10 +403,12 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
   };
 
   const updateStop = (index: number, field: keyof StopEntry, value: string) => {
+    stopsTouched.current = true;
     setStopEntries(prev => prev.map((s, i) => i === index ? { ...s, [field]: value } : s));
   };
 
   const addStop = (type: 'pickup' | 'delivery') => {
+    stopsTouched.current = true;
     setStopEntries(prev => {
       const newStop = { stop_type: type, address: '', date: '', time: '' };
       if (type === 'pickup') {
@@ -412,6 +425,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
 
   // Cambiar el orden de la ruta (ej. entregar y volver a cargar en el mismo sitio)
   const moveStop = (index: number, dir: -1 | 1) => {
+    stopsTouched.current = true;
     setStopEntries(prev => {
       const j = index + dir;
       if (j < 0 || j >= prev.length) return prev;
@@ -423,6 +437,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
 
   const removeStop = (index: number) => {
     if (stopEntries.length <= 2) return; // Keep at least 1 pickup + 1 delivery
+    stopsTouched.current = true;
     setStopEntries(prev => prev.filter((_, i) => i !== index));
   };
 
@@ -565,20 +580,21 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
         }
 
         // Update stop entries from extracted multi-stop data
+        stopsTouched.current = true;
         if (extracted.stops && Array.isArray(extracted.stops) && extracted.stops.length > 0) {
-          setStopEntries(extracted.stops.map((s: any) => ({
+          setStopEntries(prev => keepStopIds<StopEntry>(extracted.stops.map((s: any) => ({
             stop_type: s.stop_type || 'delivery',
             address: s.address || '',
             date: s.date || '',
             time: s.time || '',
             shipper: s.shipper || '',
             consignee: s.consignee || '',
-          })));
+          })), prev));
         } else if (extracted.origin || extracted.destination) {
-          setStopEntries([
+          setStopEntries(prev => keepStopIds<StopEntry>([
             { stop_type: 'pickup', address: extracted.origin || '', date: extracted.pickupDate || '', time: '' },
             { stop_type: 'delivery', address: extracted.destination || '', date: extracted.deliveryDate || '', time: '' },
-          ]);
+          ], prev));
         }
 
         setExtractionStatus('done');
@@ -657,6 +673,11 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
 
   /** sign = además firmar el RC con la empresa y abrirlo para enviarlo al broker */
   const handleSubmit = async (sign = false) => {
+    if (editLoad && stopsLoading) {
+      toast({ title: 'Cargando las paradas', description: 'Espera un segundo y guarda de nuevo.' });
+      return;
+    }
+    const knownIds = editLoad ? knownStopIds.current : [];
     const missing: string[] = [];
     const pickups = stopEntries.filter(s => s.stop_type === 'pickup');
     const deliveries = stopEntries.filter(s => s.stop_type === 'delivery');
@@ -843,22 +864,21 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
     }
     if (loadId && stopEntries.some(s => s.address)) {
       const validStops = stopEntries.filter(s => s.address.trim());
-      await saveStops(loadId, validStops.map((s, i) => ({
-        stop_type: s.stop_type,
-        address: s.address,
-        stop_order: i,
-        source_order: s.origOrder,
-        date: s.date || undefined,
-        time: s.time || undefined,
-        shipper: s.shipper || undefined,
-        consignee: s.consignee || undefined,
-      })));
-    }
-
-    // Clear cached route since stops changed
-    if (editLoad?.id) {
-      await supabase.from('loads').update({ miles: 0 } as any).eq('id', editLoad.id);
-      await deleteLoadRoute(editLoad.id);
+      try {
+        // Las millas y la ruta solo se borran si cambió el recorrido (lo decide la base de datos)
+        await saveStops(loadId, validStops.map(s => ({
+          id: s.id,
+          stop_type: s.stop_type,
+          address: s.address,
+          date: s.date || undefined,
+          time: s.time || undefined,
+          shipper: s.shipper || undefined,
+          consignee: s.consignee || undefined,
+        })), knownIds);
+      } catch (e: any) {
+        console.error('Error saving load stops:', e);
+        toast({ title: 'No se guardaron las paradas', description: e?.message || 'Abre la carga y guarda de nuevo.', variant: 'destructive' });
+      }
     }
 
     // Notify driver when a load is assigned (new or changed driver)
