@@ -278,6 +278,7 @@ Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/componen
 - **Bank fee $1:** deducción recurrente `per_load` (Payments → Recurring Deductions), una por cada PAGO (3 pagos = $3). La pone el trigger `apply_recurring_deductions_to_payment` al crearse el pago. Activar/desactivar por persona ahí mismo.
 - **Seguro semanal:** frecuencia `ask_weekly` ("Semanal: preguntar al pagar"). NUNCA se descuenta solo (decisión de Fran, para no cobrar semanas injustas): al pagar sale un interruptor apagado que dice si trabajó la semana ANTERIOR (la que se cobra) y si ya se le cobró. Si no trabajó, no se puede cobrar.
 - **"Pendiente por persona"** (pestaña Pending) → `PayPersonDialog.tsx`: detalle con descuentos, un solo recibo al grupo de WhatsApp. Un dispatcher pregunta antes de enviar.
+- **Driver a Inactive** = se apagan solas sus deducciones recurrentes, y las de su investor si ya no le queda ningún driver activo (trigger `trg_deductions_off_on_driver_inactive`). No se borran; al reactivar al driver hay que encenderlas a mano.
 - En Recurring Deductions el investor va con el id de `investors` (antes se guardaba el del driver y nunca se aplicaba).
 
 ## Avisos de GPS y libro electrónico (2026-12-16)
