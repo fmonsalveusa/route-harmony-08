@@ -156,6 +156,10 @@ serve(async (req) => {
                   type: "string",
                   description: "Broker or client company name (the company hiring the carrier)",
                 },
+                brokerMc: {
+                  type: "string",
+                  description: "MC number of the BROKER (the company that issues this confirmation), digits only. Never the carrier's MC number (the trucking company hauling the load). Empty string if the broker's MC is not printed or it is unclear whose MC it is.",
+                },
                 carrierName: {
                   type: "string",
                   description: "Carrier company name (the trucking company that will haul the load)",
@@ -292,7 +296,12 @@ TIME EXTRACTION: Look for pickup/delivery time windows, appointment times, or op
     const pickups    = stops.filter((s: any) => s.stopType === "pickup");
     const deliveries = stops.filter((s: any) => s.stopType === "delivery");
 
+    // El MC del broker sirve para reconocerlo aunque el nombre venga distinto. Nunca los nuestros.
+    const mc = String(extractedData.brokerMc || "").replace(/\D/g, "").replace(/^0+/, "");
+    const brokerMc = mc.length >= 5 && mc.length <= 7 && !["1708664", "1155701"].includes(mc) ? mc : "";
+
     const result = {
+      brokerMc,
       referenceNumber: extractedData.referenceNumber || "",
       brokerClient:    extractedData.brokerClient    || "",
       carrierName:     extractedData.carrierName     || "",

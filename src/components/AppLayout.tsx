@@ -48,13 +48,11 @@ const teamItems: NavItem[] = [
 const accountingItems: NavItem[] = [
   { label: 'Payments', icon: DollarSign, path: '/payments', permission: 'payments.drivers' },
   { label: 'Expenses', icon: Receipt, path: '/expenses', permission: 'expenses' },
-  { label: 'Invoices', icon: FileText, path: '/invoices', permission: 'invoices' },
   { label: 'Performance', icon: Trophy, path: '/performance', permission: 'performance' },
 ];
 
 const moreItems: NavItem[] = [
   { label: 'Maintenance', icon: Wrench, path: '/maintenance', permission: 'fleet', hideForDispatcher: true },
-  { label: 'Route History', icon: MapPin, path: '/driver-route-history', permission: 'tracking' },
   { label: 'Documents', icon: FileSignature, path: '/documents', permission: 'dashboard', hideForDispatcher: true },
 ];
 

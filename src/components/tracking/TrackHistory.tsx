@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { useMap } from 'react-leaflet';
 import { History, Loader2, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { fetchLoadRoutes, routeColor, ROUTE_PERIODS, type LoadRoutes, type RoutePeriod } from '@/components/tracking/LoadRoutesHistory';
 
 /** Historial del recorrido (tabla driver_location_history, 30 días). Es opcional: solo se ve al abrir "Historial". */
 export interface TrailPoint { t: number; lat: number; lng: number; mph: number | null }
@@ -87,9 +88,12 @@ interface PanelProps {
   onTrail: (t: Trail | null) => void;
   /** Detalle de la carga: driver fijo y botón "Esta carga" con su lapso */
   loadRange?: { from: number; to: number } | null;
+  /** Tracking: además del GPS, las cargas que hizo el driver (rutas, facturado y millas) */
+  routes?: LoadRoutes | null;
+  onRoutes?: (r: LoadRoutes | null) => void;
 }
 
-export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, loadRange }: PanelProps) {
+export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, loadRange, routes, onRoutes }: PanelProps) {
   const [open, setOpen] = useState(false);
   const [driverId, setDriverId] = useState('');
   const [preset, setPreset] = useState<Preset>(loadRange ? 'load' : 'today');
@@ -97,8 +101,12 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, lo
   const [to, setTo] = useState(() => `${etDate(Date.now())}T23:59`);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<'gps' | 'loads'>('gps');
+  const [period, setPeriod] = useState<RoutePeriod>('this_week');
   const onTrailRef = useRef(onTrail);
   onTrailRef.current = onTrail;
+  const onRoutesRef = useRef(onRoutes);
+  onRoutesRef.current = onRoutes;
 
   const forLoad = loadRange !== undefined;
   const loadFrom = loadRange?.from, loadTo = !loadRange ? undefined : loadRange.to > Date.now() ? 'live' : loadRange.to; // 'live': no recargar (ni mover el mapa) en cada render
@@ -108,6 +116,7 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, lo
 
   useEffect(() => {
     onTrailRef.current(null);
+    if (mode === 'loads') return;
     setError(null);
     if (!open || !driverId) { setLoading(false); return; }
     const now = Date.now();
@@ -143,7 +152,21 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, lo
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, driverId, preset, from, to, loadFrom, loadTo]);
+  }, [open, driverId, preset, from, to, loadFrom, loadTo, mode]);
+
+  useEffect(() => {
+    onRoutesRef.current?.(null);
+    if (mode !== 'loads') return;
+    setError(null);
+    if (!open || !driverId) { setLoading(false); return; }
+    let cancelled = false;
+    setLoading(true);
+    fetchLoadRoutes(driverId, period)
+      .then(r => { if (!cancelled) onRoutesRef.current?.(r); })
+      .catch(() => { if (!cancelled) setError('No se pudieron cargar las rutas.'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [open, driverId, period, mode]);
 
   const minDay = `${etDate(Date.now() - HISTORY_DAYS * DAY)}T00:00`;
   const maxDay = `${etDate(Date.now())}T23:59`;
@@ -155,7 +178,7 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, lo
         type="button"
         onClick={() => setOpen(true)}
         className={`absolute top-3 left-14 z-[1000] flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-medium text-[#444746] hover:bg-[#f0f4f9] ${shadow}`}
-        title="Ver por dónde pasó un driver (últimos 30 días)"
+        title={onRoutes ? 'Ver por dónde pasó un driver y las cargas que hizo' : 'Ver por dónde pasó el driver (últimos 30 días)'}
       >
         <History className="h-4 w-4" /> Historial
       </button>
@@ -172,12 +195,23 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, lo
           <X className="h-4 w-4" />
         </button>
       </div>
+      {onRoutes && (
+        <div className="grid grid-cols-2 gap-1 rounded-full bg-[#f0f4f9] p-0.5 text-[11px] font-medium">
+          {([['gps', 'Recorrido GPS'], ['loads', 'Cargas']] as const).map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setMode(id)} className={`h-7 rounded-full ${mode === id ? 'bg-white text-[#1f1f1f] shadow-sm' : 'text-[#444746]'}`}>{label}</button>
+          ))}
+        </div>
+      )}
       {!forLoad && <select value={driverId} onChange={e => setDriverId(e.target.value)} className={input} aria-label="Driver">
         <option value="">Elige un driver…</option>
         {drivers.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
       </select>}
       <div className="flex flex-wrap gap-1">
-        {presets.map(p => (
+        {mode === 'loads' && ROUTE_PERIODS.map(p => (
+          <button key={p.id} type="button" onClick={() => setPeriod(p.id)}
+            className={`h-7 rounded-full px-2.5 text-[11px] font-medium ${period === p.id ? 'bg-[#e9ddff] text-[#4a1d96]' : 'bg-[#f0f4f9] text-[#444746] hover:bg-[#e3e8ef]'}`}>{p.label}</button>
+        ))}
+        {mode === 'gps' && presets.map(p => (
           <button
             key={p.id}
             type="button"
@@ -188,7 +222,7 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, lo
           </button>
         ))}
       </div>
-      {preset === 'custom' && (
+      {mode === 'gps' && preset === 'custom' && (
         <div className="space-y-1.5 text-[11px] text-[#444746]">
           <label className="block">Desde<input type="datetime-local" value={from} min={minDay} max={maxDay} onChange={e => e.target.value && setFrom(e.target.value)} className={input} /></label>
           <label className="block">Hasta<input type="datetime-local" value={to} min={minDay} max={maxDay} onChange={e => e.target.value && setTo(e.target.value)} className={input} /></label>
@@ -196,7 +230,24 @@ export function TrackHistoryPanel({ drivers, focusedDriverId, trail, onTrail, lo
         </div>
       )}
       {error && <p className="text-xs text-[#b3261e]">{error}</p>}
-      {!loading && trail && (trail.points.length === 0 ? (
+      {mode === 'loads' && !loading && routes && (routes.loads.length === 0 ? (
+        <p className="text-xs text-[#444746]">Sin cargas con pickup en ese lapso.</p>
+      ) : (
+        <div className="space-y-1 text-xs">
+          <p><b>${routes.revenue.toLocaleString('en-US', { maximumFractionDigits: 0 })}</b> · {Math.round(routes.miles).toLocaleString()} mi cargadas{routes.miles > 0 && <> · <b>${(routes.revenue / routes.miles).toFixed(2)}</b>/mi</>}</p>
+          <div className="max-h-40 space-y-0.5 overflow-y-auto">
+            {routes.loads.map((l, i) => (
+              <p key={l.id} className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: routeColor(i) }} />
+                <span className="min-w-0 flex-1 truncate">#{l.reference_number}</span>
+                <span className="text-[#444746]">${l.total_rate.toLocaleString()} · {(l.miles ?? 0).toLocaleString()} mi</span>
+              </p>
+            ))}
+          </div>
+          <p className="text-[#444746]">Línea gris: millas vacías entre cargas</p>
+        </div>
+      ))}
+      {mode === 'gps' && !loading && trail && (trail.points.length === 0 ? (
         <p className="text-xs text-[#444746]">No hay recorrido guardado en ese lapso. Se registra desde el 15 de diciembre de 2026.</p>
       ) : (
         <div className="space-y-0.5 text-xs">

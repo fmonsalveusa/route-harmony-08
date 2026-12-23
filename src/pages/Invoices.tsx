@@ -28,6 +28,7 @@ const invoicePill = (status: string) => (
   <SolidStatusPill label={INVOICE_STATUS[status]?.label ?? status} color={INVOICE_STATUS[status]?.color ?? 'bg-gray-500'} />
 );
 
+/** Pestaña "Invoices" de Payments */
 const Invoices = () => {
   const { invoices, loading, updateInvoice, deleteInvoice } = useInvoices();
   const { companies } = useCompanies();
@@ -146,11 +147,6 @@ const Invoices = () => {
 
   return (
     <div className="space-y-3">
-      <div>
-        <h1 className="page-header flex items-center gap-3"><span className="page-icon"><FileText className="h-5 w-5" /></span>Facturación</h1>
-        <p className="page-description pl-[52px]">Gestión de facturas</p>
-      </div>
-
       <Tabs defaultValue="broker" className="w-full">
         <TabsList className="w-full justify-start rounded-none sm:rounded-none border-x-0 border-t-0 flex-nowrap border-b border-[#e3e3e3] dark:border-border bg-transparent h-12 p-0 px-1 overflow-x-auto overflow-y-hidden">
           <TabsTrigger className="h-12 rounded-none border-b-[3px] border-transparent px-4 gap-2 text-sm font-medium text-[#444746] dark:text-muted-foreground data-[state=active]:border-[#0b57d0] data-[state=active]:text-[#0b57d0] dark:data-[state=active]:text-blue-300 data-[state=active]:shadow-none data-[state=active]:bg-transparent" value="broker">Broker Invoices</TabsTrigger>

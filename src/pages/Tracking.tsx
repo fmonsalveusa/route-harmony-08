@@ -1,5 +1,6 @@
 ﻿import { Fragment, useState, useMemo, useEffect, useRef } from 'react';
 import { TrackHistoryPanel, TrackHistoryLayer, type Trail } from '@/components/tracking/TrackHistory';
+import { LoadRoutesLayer, type LoadRoutes } from '@/components/tracking/LoadRoutesHistory';
 import { TrackingLinkButton } from '@/components/TrackingLinkButton';
 import { StatusChipSelect, LOAD_STATUS_CHIPS, ALL_CHIP } from '@/components/StatusChipSelect';
 import { SEARCH_PILL } from '@/components/FilterChip';
@@ -243,7 +244,9 @@ const Tracking = () => {
   const [focusedDriverId, setFocusedDriverId] = useState<string | null>(null);
   // Historial de recorrido (opcional): mientras se ve, el mapa muestra solo a ese driver
   const [trail, setTrail] = useState<Trail | null>(null);
-  const trailDriverId = trail && trail.points.length > 0 ? trail.driverId : null;
+  const [driverRoutes, setDriverRoutes] = useState<LoadRoutes | null>(null);
+  const shownRoutes = driverRoutes && driverRoutes.loads.length > 0 ? driverRoutes : null;
+  const trailDriverId = trail && trail.points.length > 0 ? trail.driverId : shownRoutes?.driverId ?? null;
   const driverMarkerRefs = useRef<Record<string, any>>({});
   const [compactView, setCompactView] = useState<boolean>(() => {
     try { return localStorage.getItem('tracking:compact') === '1'; } catch { return false; }
@@ -2006,6 +2009,8 @@ const Tracking = () => {
               focusedDriverId={focusedDriverId}
               trail={trail}
               onTrail={setTrail}
+              routes={driverRoutes}
+              onRoutes={setDriverRoutes}
             />
             {/* Leyenda del mapa */}
             <div className="absolute bottom-3 left-3 z-[1000] flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full bg-white/95 px-4 py-1.5 text-[11px] font-medium text-[#444746] shadow-[0_1px_2px_rgba(60,64,67,.3),0_1px_3px_1px_rgba(60,64,67,.15)]">
@@ -2031,7 +2036,10 @@ const Tracking = () => {
 
               {trail && trail.points.length > 0 && <TrackHistoryLayer trail={trail} />}
 
-              {filteredLoads.filter(l => !trailDriverId || l.driver_id === trailDriverId).map(load => {
+              {shownRoutes && <LoadRoutesLayer routes={shownRoutes} />}
+
+              {/* Viendo las cargas de un driver no se dibujan además las activas */}
+              {(shownRoutes ? [] : filteredLoads).filter(l => !trailDriverId || l.driver_id === trailDriverId).map(load => {
                 const isSelected = load.id === selectedLoadId;
                 const color = isSelected ? '#266aad' : (statusColors[load.status] || '#888');
                 const driver = drivers.find(d => d.id === load.driver_id);

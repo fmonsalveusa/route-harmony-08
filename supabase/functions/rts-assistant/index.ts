@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
 
     if (body.action === "list") {
       const { data: loads } = await supabase.from("loads")
-        .select("id, reference_number, broker_client, total_rate, delivery_date, pdf_url, status")
+        .select("id, reference_number, broker_client, broker_name_rc, total_rate, delivery_date, pdf_url, status")
         .eq("tenant_id", tenantId).eq("company_id", COMPANY_58).eq("factoring", "pending")
         .in("status", ["delivered", "tonu"]).is("rts_submitted_at", null)
         .order("delivery_date", { ascending: true }).limit(50);
@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
         if (rcPath) docs.push({ name: `RC ${l.reference_number}.pdf`, url: await sign(rcPath), kind: "rc" });
         for (const p of podDocs) docs.push({ name: p.file_name || `POD ${l.reference_number}.pdf`, url: await sign(storagePath(p.file_url)), kind: "pod" });
         out.push({
-          id: l.id, reference: l.reference_number, broker: l.broker_client ?? "", amount: Number(l.total_rate) || 0,
+          id: l.id, reference: l.reference_number, broker: l.broker_name_rc || l.broker_client || "", amount: Number(l.total_rate) || 0,
           delivery_date: l.delivery_date, status: l.status,
           deliveries: deliveries.length, has_rc: !!rcPath, pods: podDocs.length,
           docs: docs.filter((d) => d.url),

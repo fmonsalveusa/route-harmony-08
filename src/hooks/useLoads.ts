@@ -20,7 +20,10 @@ export interface DbLoad {
   driver_id: string | null;
   truck_id: string | null;
   dispatcher_id: string | null;
+  /** Nombre unificado del broker (lo pone la base de datos, ver broker_aliases) */
   broker_client: string | null;
+  /** Como venía escrito en el rate confirmation, si es distinto */
+  broker_name_rc?: string | null;
   driver_pay_amount: number;
   investor_pay_amount: number;
   dispatcher_pay_amount: number;
@@ -58,6 +61,7 @@ export interface CreateLoadInput {
   truck_id?: string;
   dispatcher_id?: string;
   broker_client?: string;
+  broker_mc?: string;
   driver_pay_amount?: number;
   investor_pay_amount?: number;
   dispatcher_pay_amount?: number;
@@ -76,7 +80,7 @@ export interface CreateLoadInput {
 export const LOADS_SELECT = [
   'id', 'reference_number', 'origin', 'destination', 'pickup_date', 'delivery_date',
   'weight', 'cargo_type', 'total_rate', 'status', 'driver_id', 'truck_id',
-  'dispatcher_id', 'broker_client', 'driver_pay_amount', 'investor_pay_amount',
+  'dispatcher_id', 'broker_client', 'broker_name_rc', 'driver_pay_amount', 'investor_pay_amount',
   'dispatcher_pay_amount', 'company_profit', 'miles', 'factoring', 'pdf_url',
   'notes', 'created_at', 'empty_miles', 'empty_miles_origin', 'empty_miles_manual', 'company_id',
   'bol_url', 'service_type', 'updated_at', 'pickup_time', 'delivery_time', 'has_detention', 'has_detention_pickup', 'has_detention_delivery', 'auto_dispatch', 'status_changed_at', 'detention_rate', 'detention_claimed_at', 'broker_update_at'

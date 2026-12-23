@@ -23,6 +23,7 @@ import type { DbLoad, CreateLoadInput } from '@/hooks/useLoads';
 import { createNotification } from '@/hooks/useNotifications';
 import { updatePaymentsForLoad } from '@/hooks/usePayments';
 import { useAuth } from '@/contexts/AuthContext';
+import { useBrokerNames } from '@/hooks/useBrokerNames';
 import { getTenantId } from '@/hooks/useTenantId';
 
 interface StopEntry {
@@ -223,6 +224,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
   // Initialize form when dialog opens or editLoad changes (NOT when existingStops changes)
   useEffect(() => {
     if (!open) return;
+    setBrokerMc('');
     if (editLoad) {
       setFormData({
         origin: editLoad.origin,
@@ -363,6 +365,27 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
       }
     };
   }, [pdfPreviewUrl]);
+
+  // Con qué nombre quedará el broker (un RC puede traerlo escrito distinto)
+  const { split: splitBroker } = useBrokerNames();
+  const [brokerMc, setBrokerMc] = useState('');
+  const [brokerSavedAs, setBrokerSavedAs] = useState<string | null>(null);
+  const [brokerCheck, setBrokerCheck] = useState(0);
+  const typedBroker = formData.brokerClient.trim().replace(/\s+/g, ' ');
+  useEffect(() => {
+    setBrokerSavedAs(null);
+    if (!open || !typedBroker || typedBroker === (editLoad?.broker_client || '')) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const { data } = await supabase.rpc('preview_broker_name' as any, { p_name: typedBroker, p_mc: brokerMc || null } as any);
+      if (!cancelled && typeof data === 'string' && data !== typedBroker) setBrokerSavedAs(data);
+    }, 400);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [open, typedBroker, brokerMc, editLoad?.broker_client, brokerCheck]);
+  const keepBrokerApart = async () => {
+    try { await splitBroker(typedBroker); setBrokerCheck(n => n + 1); }
+    catch (e: any) { toast({ title: 'No se pudo separar', description: e?.message, variant: 'destructive' }); }
+  };
 
   const updateField = (field: keyof LoadFormData, value: string | number) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -506,6 +529,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
         const safeStr = (val: any, fallback: any) =>
           (!val || val === '<UNKNOWN>') ? fallback : val;
 
+        setBrokerMc(safeStr(extracted.brokerMc, ''));
         setFormData(prev => ({
           ...prev,
           origin: safeStr(extracted.origin, prev.origin),
@@ -692,6 +716,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
       truck_id: selectedTruck || undefined,
       dispatcher_id: selectedDispatcher || dispatcherId || undefined,
       broker_client: formData.brokerClient,
+      ...(brokerMc ? { broker_mc: brokerMc } : {}),
       driver_pay_amount: driverPay,
       investor_pay_amount: investorPay,
       dispatcher_pay_amount: dispatcherPay,
@@ -1107,6 +1132,12 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
             <div className="space-y-1">
               <Label className={G_LABEL}>Broker / Cliente</Label>
               <Input placeholder="Nombre del broker" value={formData.brokerClient} onChange={e => updateField('brokerClient', e.target.value)} className={G_INPUT} />
+              {brokerSavedAs && (
+                <p className="text-[11px] leading-4 text-[#444746] dark:text-muted-foreground">
+                  Se guarda como <b className="font-medium text-[#1f1f1f] dark:text-foreground">{brokerSavedAs}</b>
+                  {' · '}<button type="button" onClick={keepBrokerApart} className="font-medium text-[#0b57d0] dark:text-blue-300 hover:underline">No, es otro broker</button>
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <Label className={G_LABEL}>Tarifa total ($)</Label>

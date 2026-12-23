@@ -1,4 +1,7 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, Suspense } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/contexts/AuthContext';
+import { lazyPage } from '@/lib/lazyPage';
 import { FilterChip, ClearFiltersButton, SEARCH_PILL } from '@/components/FilterChip';
 import { cn } from '@/lib/utils';
 import { StatusChipSelect, PAYMENT_STATUS_CHIPS } from '@/components/StatusChipSelect';
@@ -37,6 +40,8 @@ import { ManualPaymentDialog } from '@/components/ManualPaymentDialog';
 import { RecurringDeductionDialog } from '@/components/RecurringDeductionDialog';
 import { AnnualPaymentsReportDialog } from '@/components/AnnualPaymentsReportDialog';
 import { RefreshCw } from 'lucide-react';
+
+const Invoices = lazyPage(() => import('./Invoices'));
 
 const handleGenerateReceipt = async (p: DbPayment, options?: { save?: boolean }) => {
   const { data } = await supabase.from('payment_adjustments').select('*').eq('payment_id', p.id).order('created_at', { ascending: true });
@@ -743,6 +748,12 @@ const Payments = () => {
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [annualOpen, setAnnualOpen] = useState(false);
+  // La pestaña va en la dirección (?tab=invoices) para poder enlazarla
+  const { hasPermission } = useAuth();
+  const canInvoices = hasPermission('invoices');
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('tab') || 'drivers';
+  const tab = ['investors', 'dispatchers'].includes(wanted) || (wanted === 'invoices' && canInvoices) ? wanted : 'drivers';
 
   const handleManualComplete = () => { refetch(); setRefreshKey(k => k + 1); };
 
@@ -769,7 +780,7 @@ const Payments = () => {
       </div>
 
 
-      {(() => {
+      {tab !== 'invoices' && (() => {
         const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         const pending = allP.filter(p => p.status === 'pending');
         const inProcess = allP.filter(p => p.status === 'in_process');
@@ -788,11 +799,12 @@ const Payments = () => {
         );
       })()}
 
-      <Tabs defaultValue="drivers">
+      <Tabs value={tab} onValueChange={v => setParams(v === 'drivers' ? {} : { tab: v }, { replace: true })}>
         <TabsList className="w-full justify-start rounded-none sm:rounded-none border-x-0 border-t-0 flex-nowrap border-b border-[#e3e3e3] dark:border-border bg-transparent h-12 p-0 px-1 overflow-x-auto overflow-y-hidden">
           <TabsTrigger className="h-12 rounded-none border-b-[3px] border-transparent px-4 gap-2 text-sm font-medium text-[#444746] dark:text-muted-foreground data-[state=active]:border-[#0b57d0] data-[state=active]:text-[#0b57d0] dark:data-[state=active]:text-blue-300 data-[state=active]:shadow-none data-[state=active]:bg-transparent" value="drivers">Drivers <span className={`inline-flex items-center justify-center rounded-full text-[11px] font-medium min-w-[20px] h-5 px-1.5 ${pendingDrivers > 0 ? 'bg-[#b3261e] text-white' : 'bg-[#f0f4f9] dark:bg-muted text-[#444746] dark:text-muted-foreground'}`}>{pendingDrivers > 0 ? pendingDrivers : totalDrivers}</span></TabsTrigger>
           <TabsTrigger className="h-12 rounded-none border-b-[3px] border-transparent px-4 gap-2 text-sm font-medium text-[#444746] dark:text-muted-foreground data-[state=active]:border-[#0b57d0] data-[state=active]:text-[#0b57d0] dark:data-[state=active]:text-blue-300 data-[state=active]:shadow-none data-[state=active]:bg-transparent" value="investors">Investors <span className={`inline-flex items-center justify-center rounded-full text-[11px] font-medium min-w-[20px] h-5 px-1.5 ${pendingInvestors > 0 ? 'bg-[#b3261e] text-white' : 'bg-[#f0f4f9] dark:bg-muted text-[#444746] dark:text-muted-foreground'}`}>{pendingInvestors > 0 ? pendingInvestors : totalInvestors}</span></TabsTrigger>
           <TabsTrigger className="h-12 rounded-none border-b-[3px] border-transparent px-4 gap-2 text-sm font-medium text-[#444746] dark:text-muted-foreground data-[state=active]:border-[#0b57d0] data-[state=active]:text-[#0b57d0] dark:data-[state=active]:text-blue-300 data-[state=active]:shadow-none data-[state=active]:bg-transparent" value="dispatchers">Dispatchers <span className={`inline-flex items-center justify-center rounded-full text-[11px] font-medium min-w-[20px] h-5 px-1.5 ${pendingDispatchers > 0 ? 'bg-[#b3261e] text-white' : 'bg-[#f0f4f9] dark:bg-muted text-[#444746] dark:text-muted-foreground'}`}>{pendingDispatchers > 0 ? pendingDispatchers : totalDispatchers}</span></TabsTrigger>
+          {canInvoices && <TabsTrigger className="h-12 rounded-none border-b-[3px] border-transparent px-4 gap-2 text-sm font-medium text-[#444746] dark:text-muted-foreground data-[state=active]:border-[#0b57d0] data-[state=active]:text-[#0b57d0] dark:data-[state=active]:text-blue-300 data-[state=active]:shadow-none data-[state=active]:bg-transparent" value="invoices">Invoices</TabsTrigger>}
         </TabsList>
         <TabsContent value="drivers">
           <PaymentsSection key={`driver-${refreshKey}`} type="driver" refreshKey={refreshKey} onCreateManual={() => setManualDriverDialogOpen(true)} />
@@ -803,6 +815,11 @@ const Payments = () => {
         <TabsContent value="dispatchers">
           <PaymentsSection key={`dispatcher-${refreshKey}`} type="dispatcher" refreshKey={refreshKey} onCreateManual={() => setManualDialogOpen(true)} createLabel="Generate Manual Payment" />
         </TabsContent>
+        {canInvoices && (
+          <TabsContent value="invoices">
+            <Suspense fallback={<p className="py-10 text-center text-sm text-muted-foreground">Cargando...</p>}><Invoices /></Suspense>
+          </TabsContent>
+        )}
       </Tabs>
 
       <ManualDispatcherPaymentDialog

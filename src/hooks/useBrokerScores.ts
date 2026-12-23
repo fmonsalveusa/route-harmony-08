@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { useBrokerNames } from '@/hooks/useBrokerNames';
+import { brokerKey } from '@/lib/brokerKey';
 
 export interface BrokerCreditScore {
   id: string;
@@ -21,6 +23,7 @@ const QUERY_KEY = ['brokers'];
 export function useBrokerScores() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { canonical } = useBrokerNames();
 
   const { data: scores = [], isLoading } = useQuery({
     queryKey: [...QUERY_KEY, 'scores'],
@@ -40,8 +43,10 @@ export function useBrokerScores() {
 
   const getScoreForBroker = (brokerName: string | null | undefined): BrokerCreditScore | undefined => {
     if (!brokerName) return undefined;
-    const lower = brokerName.toLowerCase().trim();
-    return scores.find(s => s.name.toLowerCase().trim() === lower);
+    // El score pudo guardarse con otro nombre del mismo broker
+    const key = brokerKey(canonical(brokerName));
+    const same = scores.filter(s => brokerKey(canonical(s.name)) === key);
+    return same.sort((a, b) => Number(!!b.rating) - Number(!!a.rating) || (b.updated_at || '').localeCompare(a.updated_at || ''))[0];
   };
 
   const upsertScore = useMutation({

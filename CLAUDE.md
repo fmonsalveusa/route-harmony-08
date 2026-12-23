@@ -273,6 +273,22 @@ Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/componen
 - **"Hoy" = `todayET()`**, nunca `new Date().toISOString()` (de noche da el día siguiente). Excepción: `daily_search_status` en Tracking y `dat-driver-info` usan los dos la fecha UTC; si se cambia uno, cambiar el otro.
 - **Semanas:** usar `getISOWeek`, `getISOWeekYear` e `isoWeeksInYear` de `dateUtils` (2026 tiene 53 semanas).
 
+- **Lecturas (2026-12-23):** driver e investor solo leen lo suyo. Lo del equipo (CRM, facturas, brokers, costos, plantillas, etc.) lleva la política RESTRICTIVE `staff_only_select`; `push_tokens`, `driver_investors` y `load_routes` llevan `staff_or_own_select`. Archivos de `driver-documents`: solo los de sus cargas y los que subió (`can_read_own_file`). Tabla nueva solo del equipo = ponerle también `staff_only_select`; si la app del driver necesita leer una de esas tablas, abrir solo sus filas.
+
+## Nombres de brokers (2026-12-23)
+
+- `loads.broker_client` = nombre UNIFICADO (filtros, reportes). `loads.broker_name_rc` = como venía en el RC, si se unió (se usa en la factura y en el Asistente RTS). `loads.broker_mc` = MC# del broker leído del RC por `extract-pdf`.
+- Al guardar una carga, el trigger `loads_unify_broker` decide el nombre (`resolve_broker_name`): 1) nombre ya conocido en `broker_aliases`; 2) mismo MC# en otra carga; 3) mismo nombre con o sin LLC/Inc (nunca LLC con Inc). Si no coincide nada, queda como broker nuevo. No unificar en el código de las pantallas.
+- El formulario muestra "Se guarda como X · No, es otro broker". Loads → botón "Brokers" une o separa nombres (`merge_brokers`, `split_broker`; unir solo admin y accounting).
+- `broker_aliases.broker_name` null = dudoso, no unir solo (Core Logistics y Express Logistics aparecen con dos MC# distintos; Brothers Logistics INC y LLC).
+- La regla de comparar nombres está en dos lados: `broker_key` (SQL) y `src/lib/brokerKey.ts`. Si se cambia una, cambiar la otra.
+
+## Menos clics (2026-12-23)
+
+- Loads recuerda pestaña, filtros y orden por usuario en cada navegador (`src/lib/loadFilters.ts`); abrir una carga por enlace no los pisa.
+- Invoices es una pestaña de Payments (`/payments?tab=invoices`; `/invoices` redirige). Route History está en Tracking → Historial → "Cargas" (`src/components/tracking/LoadRoutesHistory.tsx`).
+- Performance (P&L): el período anterior se calcula con la misma función que el actual (`truckResults`), con costos fijos y factoring.
+
 ## Payments: descuentos y "Pagar todo" (2026-12-23)
 
 - **Bank fee $1:** deducción recurrente `per_load` (Payments → Recurring Deductions), una por cada PAGO (3 pagos = $3). La pone el trigger `apply_recurring_deductions_to_payment` al crearse el pago. Activar/desactivar por persona ahí mismo.

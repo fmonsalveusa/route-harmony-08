@@ -23,6 +23,8 @@ import { LoadFormDialog } from '@/components/LoadFormDialog';
 import { LoadDetailPanel } from '@/components/LoadDetailPanel';
 import { LoadImportWizard } from '@/components/loads/LoadImportWizard';
 import { DieselPriceControl } from '@/components/DieselPriceControl';
+import { BrokerNamesDialog } from '@/components/loads/BrokerNamesDialog';
+import { readLoadFilters, saveLoadFilters, defaultLoadFilters, type LoadFilters } from '@/lib/loadFilters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -105,15 +107,28 @@ const Loads = () => {
   const { createInvoice } = useInvoices();
   const inputRefMap = useRef<Record<string, HTMLInputElement | null>>({});
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'active' | 'delivered' | 'cancelled'>('active');
-  const [filterDriver, setFilterDriver] = useState<string>('all');
-  const [filterTruck, setFilterTruck] = useState<string>('all');
-  const [filterDispatcher, setFilterDispatcher] = useState<string>('all');
-  const [filterWeeks, setFilterWeeks] = useState<Set<number>>(new Set());
-  const [filterYear, setFilterYear] = useState<string>(String(new Date().getFullYear()));
-  const [filterMonth, setFilterMonth] = useState<string>('all');
-  const [filterBroker, setFilterBroker] = useState<string>('all');
-  const [filterFactoring, setFilterFactoring] = useState<string>('all');
+  // Los filtros se recuerdan por usuario en este navegador
+  const [saved] = useState(() => readLoadFilters(user?.id));
+  const [activeTab, setActiveTab] = useState<LoadFilters['tab']>(saved.tab);
+  const [filterDriver, setFilterDriver] = useState<string>(saved.driver);
+  const [filterTruck, setFilterTruck] = useState<string>(saved.truck);
+  const [filterDispatcher, setFilterDispatcher] = useState<string>(saved.dispatcher);
+  const [filterWeeks, setFilterWeeks] = useState<Set<number>>(() => new Set(saved.weeks));
+  const [filterYear, setFilterYear] = useState<string>(saved.year);
+  const [filterMonth, setFilterMonth] = useState<string>(saved.month);
+  const [filterBroker, setFilterBroker] = useState<string>(saved.broker);
+  const [filterFactoring, setFilterFactoring] = useState<string>(saved.factoring);
+  const [sortBy, setSortBy] = useState<LoadFilters['sortBy']>(saved.sortBy);
+  // Abrir una carga por enlace quita los filtros solo por esa vez: no pisa los guardados
+  const fromLink = useRef('');
+  useEffect(() => {
+    const filters: LoadFilters = {
+      tab: activeTab, driver: filterDriver, truck: filterTruck, dispatcher: filterDispatcher, broker: filterBroker,
+      factoring: filterFactoring, weeks: [...filterWeeks], month: filterMonth, year: filterYear, sortBy,
+    };
+    if (JSON.stringify(filters) !== fromLink.current) saveLoadFilters(user?.id, filters);
+  }, [user?.id, activeTab, filterDriver, filterTruck, filterDispatcher, filterBroker, filterFactoring, filterWeeks, filterMonth, filterYear, sortBy]);
+  const [showBrokers, setShowBrokers] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editLoad, setEditLoad] = useState<DbLoad | null>(null);
   const [rcRefreshKey, setRcRefreshKey] = useState(0);
@@ -134,6 +149,7 @@ const Loads = () => {
     const openId = searchParams.get('openLoad');
     const q = searchParams.get('q');
     if (!openId && !q) return;
+    let tab: LoadFilters['tab'] = 'all';
     if (openId) {
       const load = dbLoads.find(l => l.id === openId);
       if (!load) {
@@ -141,18 +157,20 @@ const Loads = () => {
         if (!loadsLoading) setSearchParams({}, { replace: true });
         return;
       }
-      setActiveTab(['delivered', 'tonu'].includes(load.status) ? 'delivered' : load.status === 'cancelled' ? 'cancelled' : 'active');
+      tab = ['delivered', 'tonu'].includes(load.status) ? 'delivered' : load.status === 'cancelled' ? 'cancelled' : 'active';
       setSearch(load.reference_number);
       setExpandedId(load.id);
       setTimeout(() => document.getElementById(`load-row-${load.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
     } else if (q) {
-      setActiveTab('all');
       setSearch(q);
     }
+    fromLink.current = JSON.stringify({ ...defaultLoadFilters(), tab, year: 'all', sortBy } satisfies LoadFilters);
+    setActiveTab(tab);
     setFilterDriver('all'); setFilterTruck('all'); setFilterDispatcher('all'); setFilterWeeks(new Set());
     setFilterYear('all'); setFilterMonth('all'); setFilterBroker('all'); setFilterFactoring('all');
     setPage(1);
     setSearchParams({}, { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, dbLoads, loadsLoading, setSearchParams]);
 
   const handleGenerateInvoice = async (load: DbLoad) => {
@@ -162,7 +180,7 @@ const Loads = () => {
     await createInvoice({
       load_id: load.id,
       invoice_number: invoiceNumber,
-      broker_name: load.broker_client,
+      broker_name: load.broker_name_rc || load.broker_client, // la factura va con el nombre del rate confirmation
       company_id: company?.id || null,
       company_name: company?.name || null,
       amount: Number(load.total_rate),
@@ -172,7 +190,7 @@ const Loads = () => {
     });
     await generateInvoicePdf({
       invoiceNumber,
-      brokerName: load.broker_client,
+      brokerName: load.broker_name_rc || load.broker_client,
       loadRef: load.reference_number,
       origin: load.origin,
       destination: load.destination,
@@ -199,7 +217,8 @@ const Loads = () => {
     l.reference_number.toLowerCase().includes(search.toLowerCase()) ||
     l.origin.toLowerCase().includes(search.toLowerCase()) ||
     l.destination.toLowerCase().includes(search.toLowerCase()) ||
-    (l.broker_client || '').toLowerCase().includes(search.toLowerCase())
+    (l.broker_client || '').toLowerCase().includes(search.toLowerCase()) ||
+    (l.broker_name_rc || '').toLowerCase().includes(search.toLowerCase())
   );
 
   // Apply filters
@@ -251,7 +270,6 @@ const Loads = () => {
   const deliveredLoads = baseLoads.filter(l => ['delivered', 'tonu'].includes(l.status));
   const cancelledLoads = baseLoads.filter(l => l.status === 'cancelled');
 
-  const [sortBy, setSortBy] = useState<'delivery_date' | 'pickup_date'>('delivery_date');
   const today = new Date().toLocaleDateString('en-CA');
   const sortLoads = (arr: DbLoad[], isActive = false) => [...arr].sort((a, b) => {
     if (sortBy === 'delivery_date') {
@@ -286,6 +304,12 @@ const Loads = () => {
           </div>
         </div>
         <div className="flex gap-2">
+          {!isDispatcher && (
+            <Button variant="outline" className="h-10 rounded-full px-4 shadow-none border-[#747775] dark:border-border text-[#0b57d0] dark:text-blue-300 hover:bg-[#e8f0fe] hover:text-[#0b57d0] font-medium"
+              title="Unir los nombres de un mismo broker" onClick={() => setShowBrokers(true)}>
+              Brokers
+            </Button>
+          )}
           <Button className="h-10 rounded-full px-4 gap-2 shadow-none border-0 bg-[#e37400] hover:bg-[#c56200] text-white font-medium" onClick={() => {
             const data = activeTab === 'all' ? baseLoads : activeTab === 'active' ? activeLoads : activeTab === 'delivered' ? deliveredLoads : cancelledLoads;
             if (data.length === 0) { toast.error('No data to export'); return; }
@@ -577,7 +601,7 @@ const Loads = () => {
                             </div>
                           </td>
                           <td className="px-2 py-3.5 text-foreground">
-                            <div className="max-w-[170px] truncate" title={load.broker_client || ''}>{load.broker_client || '—'}</div>
+                            <div className="max-w-[170px] truncate" title={load.broker_name_rc ? `${load.broker_client} (en el RC: ${load.broker_name_rc})` : load.broker_client || ''}>{load.broker_client || '—'}</div>
                             {load.delivery_date && load.delivery_date.split('T')[0] === new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) && (
                               <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide text-white bg-[#ea580c] whitespace-nowrap">
                                 TODAY
@@ -794,6 +818,7 @@ const Loads = () => {
         dispatchers={dispatchers.map(d => ({ id: d.id, name: d.name }))}
         existingLoads={dbLoads}
       />
+      {showBrokers && <BrokerNamesDialog open onOpenChange={setShowBrokers} loads={dbLoads} />}
     </div>
   );
 };

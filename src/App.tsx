@@ -26,10 +26,8 @@ const Drivers = lazyPage(() => import("./pages/Drivers"));
 const Investors = lazyPage(() => import("./pages/Investors"));
 const Dispatchers = lazyPage(() => import("./pages/Dispatchers"));
 const Payments = lazyPage(() => import("./pages/Payments"));
-const Invoices = lazyPage(() => import("./pages/Invoices"));
 const Companies = lazyPage(() => import("./pages/Companies"));
 const Tracking = lazyPage(() => import("./pages/Tracking"));
-const DriverRouteHistory = lazyPage(() => import("./pages/DriverRouteHistory"));
 const UsersPage = lazyPage(() => import("./pages/UsersPage"));
 const Expenses = lazyPage(() => import("./pages/Expenses"));
 const Performance = lazyPage(() => import("./pages/Performance"));
@@ -59,7 +57,7 @@ const STAFF_PAGES: Record<string, { preload: () => void }> = {
   "/investors": Investors,
   "/dispatchers": Dispatchers,
   "/payments": Payments,
-  "/invoices": Invoices,
+  "/invoices": Payments,
   "/companies": Companies,
   "/tracking": Tracking,
   "/expenses": Expenses,
@@ -69,7 +67,7 @@ const STAFF_PAGES: Record<string, { preload: () => void }> = {
   "/crm": CRM,
   "/users": UsersPage,
   "/documents": Documents,
-  "/driver-route-history": DriverRouteHistory,
+  "/driver-route-history": Tracking,
 };
 const openedAt = window.location.pathname;
 if (openedAt.startsWith("/driver/") || openedAt === "/driver" || isNativePlatform()) {
@@ -198,10 +196,10 @@ const AppRoutes = () => {
       <Route path="/investors" element={<ProtectedRoute><Investors /></ProtectedRoute>} />
       <Route path="/dispatchers" element={<ProtectedRoute><Dispatchers /></ProtectedRoute>} />
       <Route path="/payments" element={<ProtectedRoute><Payments /></ProtectedRoute>} />
-      <Route path="/invoices" element={<ProtectedRoute><Invoices /></ProtectedRoute>} />
+      <Route path="/invoices" element={<Navigate to="/payments?tab=invoices" replace />} />
       <Route path="/companies" element={<ProtectedRoute><Companies /></ProtectedRoute>} />
       <Route path="/tracking" element={<ProtectedRoute><Tracking /></ProtectedRoute>} />
-      <Route path="/driver-route-history" element={<ProtectedRoute><DriverRouteHistory /></ProtectedRoute>} />
+      <Route path="/driver-route-history" element={<Navigate to="/tracking" replace />} />
       <Route path="/expenses" element={<ProtectedRoute><Expenses /></ProtectedRoute>} />
       <Route path="/performance" element={<ProtectedRoute><Performance /></ProtectedRoute>} />
       <Route path="/maintenance" element={<ProtectedRoute><Maintenance /></ProtectedRoute>} />

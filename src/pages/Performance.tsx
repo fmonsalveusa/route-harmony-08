@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { useLoads } from '@/hooks/useLoads';
 import { useExpenses } from '@/hooks/useExpenses';
 import { useDrivers } from '@/hooks/useDrivers';
@@ -150,12 +150,13 @@ function PerformancePL() {
     expenses.filter(e => companyTruckIds.has(e.truck_id || '') && filterByPeriod(e.expense_date, prev.start, prev.end)),
     [expenses, companyTruckIds, prev]);
 
-  // Per-truck performance
-  const truckPerformance = useMemo(() => {
+  // Resultado por camión. Se usa igual para el período elegido y para el anterior:
+  // así la comparación resta lo mismo en los dos (gastos, pagos, costos fijos y factoring).
+  const truckResults = useCallback((forLoads: typeof loads, forExpenses: typeof expenses, isPrev = false) => {
     return companyTrucks.map(truck => {
       const driver = companyDrivers.find(d => d.id === truck.driver_id || d.truck_id === truck.id);
-      const truckLoads = periodLoads.filter(l => l.truck_id === truck.id || (driver && l.driver_id === driver.id));
-      const truckExpenses = periodExpenses.filter(e => e.truck_id === truck.id);
+      const truckLoads = forLoads.filter(l => l.truck_id === truck.id || (driver && l.driver_id === driver.id));
+      const truckExpenses = forExpenses.filter(e => e.truck_id === truck.id);
 
       const revenue = truckLoads.reduce((s, l) => s + (l.total_rate || 0), 0);
       const totalExpenses = truckExpenses.reduce((s, e) => s + (e.total_amount || e.amount || 0), 0);
@@ -164,7 +165,9 @@ function PerformancePL() {
 
       // Fixed costs (period-adjusted)
       const fixedCostsPeriod = (period === 'prev_week' || period === 'week') ? 'week' : (period === 'year') ? 'year' : 'month';
-      const fixedCostsAmount = getPeriodFixedCosts(truck.id, fixedCostsPeriod) * (period === 'last_3_months' ? 3 : 1);
+      // Antes: solo si el camión trabajó, para no cobrarle meses en que no estaba en la flota
+      const charged = !isPrev || truckLoads.length > 0 || truckExpenses.length > 0;
+      const fixedCostsAmount = charged ? getPeriodFixedCosts(truck.id, fixedCostsPeriod) * (period === 'last_3_months' ? 3 : 1) : 0;
 
       // Factoring % from driver
       const factoringPct = driver?.factoring_percentage || 0;
@@ -209,7 +212,9 @@ function PerformancePL() {
         otherExp,
       };
     }).sort((a, b) => b.netProfit - a.netProfit);
-  }, [companyTrucks, companyDrivers, periodLoads, periodExpenses, getPeriodFixedCosts, period]);
+  }, [companyTrucks, companyDrivers, getPeriodFixedCosts, period]);
+  const truckPerformance = useMemo(() => truckResults(periodLoads, periodExpenses), [truckResults, periodLoads, periodExpenses]);
+  const prevPerformance = useMemo(() => truckResults(prevPeriodLoads, prevPeriodExpenses, true), [truckResults, prevPeriodLoads, prevPeriodExpenses]);
 
   // Summary totals
   const totalRevenue = truckPerformance.reduce((s, t) => s + t.revenue, 0);
@@ -222,9 +227,8 @@ function PerformancePL() {
   const worstTruck = truckPerformance.length > 0 ? truckPerformance[truckPerformance.length - 1].netProfit : 0;
 
   // Previous period totals for trends
-  const prevRevenue = prevPeriodLoads.reduce((s, l) => s + (l.total_rate || 0), 0);
-  const prevExpensesTotal = prevPeriodExpenses.reduce((s, e) => s + (e.total_amount || e.amount || 0), 0) +
-    prevPeriodLoads.reduce((s, l) => s + (l.dispatcher_pay_amount || 0) + (l.driver_pay_amount || 0), 0);
+  const prevRevenue = prevPerformance.reduce((s, t) => s + t.revenue, 0);
+  const prevExpensesTotal = prevPerformance.reduce((s, t) => s + t.totalExpenses, 0);
   const prevProfit = prevRevenue - prevExpensesTotal;
 
   const revenueTrend = pctChange(totalRevenue, prevRevenue);
