@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useState, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,7 @@ interface Props {
 }
 
 export function LogServiceDialog({ open, onOpenChange, maintenanceType, onSubmit }: Props) {
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(todayET());
   const [miles, setMiles] = useState('');
   const [serviceLocation, setServiceLocation] = useState('');
   const [serviceLat, setServiceLat] = useState<number | null>(null);

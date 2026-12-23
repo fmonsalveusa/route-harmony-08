@@ -56,7 +56,7 @@ const createdDateET = (iso: string) => new Date(iso).toLocaleDateString('en-CA',
  */
 function inPeriod(dateStr: string, year: string, month: string, week: string) {
   const d = new Date(dateStr + 'T00:00:00');
-  if (year !== 'all' && d.getFullYear() !== Number(year)) return false;
+  if (year !== 'all' && week === 'all' && d.getFullYear() !== Number(year)) return false;
   if (month !== 'all' && (d.getMonth() + 1) !== Number(month)) return false;
   if (week !== 'all') {
     const yr = year !== 'all' ? Number(year) : new Date().getFullYear();

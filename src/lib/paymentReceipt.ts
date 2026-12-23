@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import jsPDF from 'jspdf';
 import type { DbPayment } from '@/hooks/usePayments';
 import type { DbPaymentAdjustment } from '@/hooks/usePaymentAdjustments';
@@ -43,7 +44,7 @@ export async function generatePaymentReceipt(
   options?: { save?: boolean },
 ): Promise<{ blob: Blob; fileName: string }> {
   const doc = new jsPDF();
-  const rawDate = payment.payment_date || new Date().toISOString().split('T')[0];
+  const rawDate = payment.payment_date || todayET();
   const dateParts = rawDate.split('T')[0].split('-');
   const date = dateParts.length === 3 ? `${dateParts[1]}/${dateParts[2]}/${dateParts[0]}` : rawDate;
   const baseAmount = Number(payment.amount);

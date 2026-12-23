@@ -2,7 +2,7 @@ import { useState, useRef, useMemo, Fragment, useEffect, useCallback } from 'rea
 import { FilterChip, ClearFiltersButton, SEARCH_PILL } from '@/components/FilterChip';
 import { StatusChipSelect, LOAD_STATUS_CHIPS, FACTORING_CHIPS } from '@/components/StatusChipSelect';
 
-import { formatDate, todayET } from '@/lib/dateUtils';
+import { formatDate, todayET, isoWeeksInYear } from '@/lib/dateUtils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useDispatcherDriverIds } from '@/hooks/useDispatcherDriverIds';
 import { mockDrivers, mockDispatchers } from '@/data/mockData';
@@ -211,7 +211,8 @@ const Loads = () => {
   // Parse "YYYY-MM-DD" as local time (appending T00:00:00 prevents UTC midnight shift)
   const parseLocalDate = (s: string | null) => s ? new Date(s + 'T00:00:00') : null;
 
-  if (filterYear !== 'all') {
+  // Con semanas elegidas manda la semana (la 53 de 2026 termina el 3 de enero)
+  if (filterYear !== 'all' && filterWeeks.size === 0) {
     const yr = parseInt(filterYear);
     baseLoads = baseLoads.filter(l => {
       const d = parseLocalDate(l.pickup_date);
@@ -300,7 +301,7 @@ const Loads = () => {
             const csv = [headers.join(','), ...rows].join('\n');
             const blob = new Blob([csv], { type: 'text/csv' });
             const url = URL.createObjectURL(blob);
-            const a = document.createElement('a'); a.href = url; a.download = `loads_${activeTab}_${new Date().toISOString().split('T')[0]}.csv`; a.click();
+            const a = document.createElement('a'); a.href = url; a.download = `loads_${activeTab}_${todayET()}.csv`; a.click();
             URL.revokeObjectURL(url);
             toast.success(`${data.length} load(s) exported`);
           }}>
@@ -373,7 +374,11 @@ const Loads = () => {
               ))}
           </FilterChip>
           )}
-          <FilterChip value={filterYear} onValueChange={setFilterYear} label="Year" resetValue={String(new Date().getFullYear())}>
+          <FilterChip value={filterYear} onValueChange={v => {
+            setFilterYear(v);
+            const max = isoWeeksInYear(v !== 'all' ? parseInt(v) : new Date().getFullYear());
+            setFilterWeeks(prev => new Set([...prev].filter(w => w <= max)));
+          }} label="Year" resetValue={String(new Date().getFullYear())}>
               <SelectItem value="all">All Years</SelectItem>
               {Array.from({ length: new Date().getFullYear() - 2024 + 1 }, (_, i) => String(2024 + i)).reverse().map(y => (
                 <SelectItem key={y} value={y}>{y}</SelectItem>
@@ -399,7 +404,7 @@ const Loads = () => {
                   <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setFilterWeeks(new Set())}>Clear</button>
                 )}
               </div>
-              {Array.from({ length: 52 }, (_, i) => {
+              {Array.from({ length: isoWeeksInYear(filterYear !== 'all' ? parseInt(filterYear) : new Date().getFullYear()) }, (_, i) => {
                 const weekNum = i + 1;
                 const year = filterYear !== 'all' ? parseInt(filterYear) : new Date().getFullYear();
                 const jan4 = new Date(year, 0, 4);

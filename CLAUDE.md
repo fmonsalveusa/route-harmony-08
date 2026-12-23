@@ -265,6 +265,14 @@ Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/componen
 - **"¿Quién llega antes?"** (`src/components/NearestDriversButton.tsx`, al lado de "Driver" en el formulario de carga): ordena a los drivers que se pueden asignar por tiempo de manejo con tráfico desde su última ubicación hasta el primer pickup (`mapboxMatrixToPoint`, Matrix API: con tráfico máx. 10 puntos por consulta → lotes de 9). Libres primero; los que tienen carga activa salen con su carga y su entrega; las ubicaciones de más de 24 h van al final. Clic = asigna (también camión, dispatcher y tipo de servicio).
 - **DH-O real en DAT (ext. 1.21.0):** el 📍 ya no es línea recta × 1.2: `background.js` ("road-dh") pide millas y tiempo por carretera a la Matrix API (perfil `driving`, lotes de 24, token público del TMS, sin permiso nuevo). La ubicación se redondea a ~5 mi para reusar la consulta; caché 6 h en `chrome.storage.session`. Mientras llega, o a menos de 5 mi, sale "≈" con el cálculo viejo.
 
+## Permisos, listas completas y fechas (2026-12-23)
+
+- **Permisos:** drivers e investors no pueden escribir en pagos, drivers, camiones, etc. (políticas RESTRICTIVE `staff_only_*` con `is_tenant_staff`). En `loads` el driver solo actualiza SUS cargas y solo `status` (+ `factoring` a pending): trigger `aaa_guard_driver_load_update`. Si la app del driver necesita escribir otro campo de `loads`, agregarlo ahí. Tabla nueva que solo escribe el equipo = ponerle las mismas políticas.
+- **Clave inicial de los accesos:** en la tabla `tenant_private_settings` (se lee con el RPC `get_driver_initial_password`, solo el equipo; `getInitialPassword()` en `src/lib/passwordUtils.ts`). Nunca escribirla en el código. Todos los drivers siguen compartiendo la misma: pendiente darle una propia a cada uno.
+- **Listas completas:** `fetchAllRows` (`src/lib/fetchAllRows.ts`) trae todo por páginas; lo usan cargas, pagos, ajustes y gastos. No volver a poner `.limit()` en esas listas.
+- **"Hoy" = `todayET()`**, nunca `new Date().toISOString()` (de noche da el día siguiente). Excepción: `daily_search_status` en Tracking y `dat-driver-info` usan los dos la fecha UTC; si se cambia uno, cambiar el otro.
+- **Semanas:** usar `getISOWeek`, `getISOWeekYear` e `isoWeeksInYear` de `dateUtils` (2026 tiene 53 semanas).
+
 ## Avisos de GPS y libro electrónico (2026-12-16)
 
 Solo los ve el equipo (popup + campanita); al driver NO se le manda nada automático (decisión de Fran). Al hacer clic se abre `DriverSignalDialog.tsx`: mensaje editable y botón "Avisar al driver" (su grupo de WhatsApp), Llamar o Tracking.

@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -73,7 +74,7 @@ async function runMaintenanceCheck() {
       if (finalStatus === 'warning' || finalStatus === 'due') {
         const tenant_id = await getTenantId();
         const label = finalStatus === 'due' ? '⚠️ OVERDUE' : '⚡ Approaching Due';
-        const today = new Date().toISOString().slice(0, 10);
+        const today = todayET();
 
         // Verificar si ya existe notificacion de este mantenimiento hoy
         const { data: existing } = await supabase
@@ -136,12 +137,12 @@ function getLastCheckDate(): string | null {
 }
 
 function setLastCheckDate(): void {
-  try { localStorage.setItem(STORAGE_KEY, new Date().toISOString().slice(0, 10)); } catch {}
+  try { localStorage.setItem(STORAGE_KEY, todayET()); } catch {}
 }
 
 function shouldRunCheck(): boolean {
   const last = getLastCheckDate();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayET();
   return last !== today;
 }
 

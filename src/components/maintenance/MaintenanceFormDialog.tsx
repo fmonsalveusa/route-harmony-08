@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useState, useEffect, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,7 @@ export function MaintenanceFormDialog({ open, onOpenChange, trucks, drivers, onS
   const [maintenanceType, setMaintenanceType] = useState('maintenance');
   const [category, setCategory] = useState('');
   const [customType, setCustomType] = useState('');
-  const [performedAt, setPerformedAt] = useState(new Date().toISOString().split('T')[0]);
+  const [performedAt, setPerformedAt] = useState(todayET());
   const [lastMiles, setLastMiles] = useState('');
   const [intervalMiles, setIntervalMiles] = useState('');
   const [intervalDays, setIntervalDays] = useState('');
@@ -78,7 +79,7 @@ export function MaintenanceFormDialog({ open, onOpenChange, trucks, drivers, onS
         setMaintenanceType('maintenance');
         setCategory('');
         setCustomType('');
-        setPerformedAt(new Date().toISOString().split('T')[0]);
+        setPerformedAt(todayET());
         setLastMiles('');
         setIntervalMiles('10000');
         setIntervalDays('');
@@ -182,7 +183,7 @@ export function MaintenanceFormDialog({ open, onOpenChange, trucks, drivers, onS
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-2">
               <div>
                 <Label>Date Performed *</Label>
-                <Input type="date" value={performedAt} max={new Date().toISOString().split('T')[0]}
+                <Input type="date" value={performedAt} max={todayET()}
                   onChange={e => setPerformedAt(e.target.value)} />
               </div>
               <div>

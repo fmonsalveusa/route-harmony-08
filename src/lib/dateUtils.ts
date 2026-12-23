@@ -30,6 +30,18 @@ export function nowET(): Date {
   return new Date(str);
 }
 
+/** Año al que pertenece la semana ISO de una fecha (el 1–3 de enero puede ser semana 53 del año anterior) */
+export function getISOWeekYear(date: Date): number {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() + 4 - (d.getDay() || 7));
+  return d.getFullYear();
+}
+
+/** Cuántas semanas ISO tiene el año: 52 o 53 (2026 tiene 53) */
+export function isoWeeksInYear(year: number): number {
+  return getISOWeek(new Date(year, 11, 28));
+}
+
 /** Get ISO week number (1-53) for a given date */
 export function getISOWeek(date: Date): number {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));

@@ -3,7 +3,7 @@ import { FilterChip, ClearFiltersButton, SEARCH_PILL } from '@/components/Filter
 import { cn } from '@/lib/utils';
 import { StatusChipSelect, PAYMENT_STATUS_CHIPS } from '@/components/StatusChipSelect';
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, isWithinInterval, parseISO } from 'date-fns';
-import { formatDate } from '@/lib/dateUtils';
+import { formatDate, todayET, getISOWeek, getISOWeekYear } from '@/lib/dateUtils';
 import { usePayments, type DbPayment } from '@/hooks/usePayments';
 import { StatTiles, SolidStatusPill, PILL_INPUT, TABLE_CARD, TABLE_HEAD_ROW, TABLE_ROW } from '@/components/StatTiles';
 import { Card, CardContent } from '@/components/ui/card';
@@ -27,6 +27,7 @@ const paymentPill = (status: string) => (
 import { generatePaymentReceipt, type DispatcherLoadItem } from '@/lib/paymentReceipt';
 import { sendReceiptWhatsApp, type ReceiptSendResult } from '@/lib/sendReceiptWhatsApp';
 import { generateBatchPaymentReceipt } from '@/lib/batchPaymentReceipt';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 
@@ -135,21 +136,19 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
-  // Fetch adjustments en chunks de 100 para evitar límite de URL de PostgREST
+  // Todos los ajustes de una vez (antes: una petición por cada 100 pagos, una detrás de otra)
   const doFetchAdjustments = async () => {
-    const ids = allPayments.filter(p => p.recipient_type === type).map(p => p.id);
-    if (ids.length === 0) return;
-
-    const chunkSize = 100;
-    const allData: any[] = [];
-
-    for (let i = 0; i < ids.length; i += chunkSize) {
-      const chunk = ids.slice(i, i + chunkSize);
-      const { data } = await supabase
+    let allData: any[];
+    try {
+      allData = await fetchAllRows<any>((from, to, count) => supabase
         .from('payment_adjustments' as any)
-        .select('payment_id, adjustment_type, amount')
-        .in('payment_id', chunk);
-      if (data) allData.push(...(data as any[]));
+        .select('id, payment_id, adjustment_type, amount', count)
+        .order('id')
+        .range(from, to));
+    } catch (e) {
+      console.error('Error fetching adjustments:', e);
+      toast({ title: 'No se pudieron cargar los ajustes', description: 'Recarga la página antes de pagar.', variant: 'destructive' });
+      return;
     }
 
     const map: Record<string, number> = {};
@@ -182,13 +181,6 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
     return names.sort();
   }, [allTypePayments]);
 
-  const getISOWeek = (d: Date) => {
-    const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-    date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
-    const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-    return Math.ceil(((date.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-  };
-
   const dateOptions = useMemo(() => {
     const dates = allTypePayments
       .map(p => paymentDateMap[p.id])
@@ -200,7 +192,7 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
     const years = new Set<string>();
 
     dates.forEach(d => {
-      weeks.add(`${d.getFullYear()}-W${String(getISOWeek(d)).padStart(2, '0')}`);
+      weeks.add(`${getISOWeekYear(d)}-W${String(getISOWeek(d)).padStart(2, '0')}`);
       months.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
       years.add(String(d.getFullYear()));
     });
@@ -227,13 +219,13 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
         if (!dateStr) return false;
         const d = parseISO(dateStr);
 
-        if (yearFilter !== 'all' && String(d.getFullYear()) !== yearFilter) return false;
+        if (yearFilter !== 'all' && weekFilter === 'all' && String(d.getFullYear()) !== yearFilter) return false;
         if (monthFilter !== 'all') {
           const m = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
           if (m !== monthFilter) return false;
         }
         if (weekFilter !== 'all') {
-          const w = `${d.getFullYear()}-W${String(getISOWeek(d)).padStart(2, '0')}`;
+          const w = `${getISOWeekYear(d)}-W${String(getISOWeek(d)).padStart(2, '0')}`;
           if (w !== weekFilter) return false;
         }
         if (dateFrom && dateStr < dateFrom) return false;
@@ -321,7 +313,7 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
     if (!ok || status !== 'paid' || p.status === 'paid') return;
     const amount = Number(p.amount) + (adjMap[p.id] || 0);
     if (!(await confirmReceiptSend(p, amount))) return;
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayET();
     const receipt = await handleGenerateReceipt({ ...p, status: 'paid', payment_date: today }, { save: false });
     notifyReceiptResult(await sendReceiptWhatsApp({
       recipientType: p.recipient_type,
@@ -342,13 +334,19 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
     }
     setBatchProcessing(true);
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayET();
       // Update all payments in parallel (faster than sequential await)
-      await Promise.all(
+      const results = await Promise.all(
         selectedPayments.map(p =>
-          supabase.from('payments').update({ status: 'paid', payment_date: today }).eq('id', p.id)
+          supabase.from('payments').update({ status: 'paid', payment_date: today }).eq('id', p.id).select('id')
         )
       );
+      // Si alguno no se guardó, no se genera ni se manda el recibo
+      const failed = results.filter(r => r.error || !r.data?.length);
+      if (failed.length > 0) {
+        refetch();
+        throw new Error(`${failed.length} de ${selectedPayments.length} pagos no se guardaron. No se envió el recibo: revisa y vuelve a intentar.`);
+      }
       const items = selectedPayments.map(p => ({
         payment: p,
         adjustment: adjMap[p.id] || 0,
@@ -519,7 +517,7 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `payments_${type}_${new Date().toISOString().split('T')[0]}.csv`;
+          a.download = `payments_${type}_${todayET()}.csv`;
           a.click();
           URL.revokeObjectURL(url);
           toast({ title: `${payments.length} payment(s) exported` });

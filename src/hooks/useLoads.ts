@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { saveLoadRoute } from '@/lib/loadRoute';
 import { useToast } from '@/hooks/use-toast';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { getTenantId } from '@/hooks/useTenantId';
 
 export interface DbLoad {
@@ -87,17 +88,13 @@ const LOADS_QUERY_KEY = ['loads'];
 // Columnas explícitas — excluye route_geometry que es pesado y no se necesita en la lista
 
 async function fetchLoadsFromDb(): Promise<DbLoad[]> {
-  const { data, error } = await supabase
+  // Todas las cargas, por páginas (antes se cortaba en 2,500 y faltaban las más viejas)
+  return fetchAllRows<DbLoad>((from, to, count) => supabase
     .from('loads')
-    .select(LOADS_SELECT)
+    .select(LOADS_SELECT, count)
     .order('pickup_date', { ascending: false, nullsFirst: true })
-    .limit(2500);
-
-  if (error) {
-    console.error('Error fetching loads:', error);
-    throw error;
-  }
-  return ((data as unknown) as DbLoad[]) ?? [];
+    .order('id')
+    .range(from, to));
 }
 
 export function useLoads() {

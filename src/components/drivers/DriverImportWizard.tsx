@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useState, useCallback } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -277,7 +278,7 @@ export function DriverImportWizard({ open, onOpenChange, onImport, existingDrive
         pay_percentage: mapped.pay_percentage ? (parseNumber(mapped.pay_percentage) ?? 0) : 0,
         investor_pay_percentage: mapped.investor_pay_percentage ? (parseNumber(mapped.investor_pay_percentage) ?? null) : null,
         factoring_percentage: mapped.factoring_percentage ? (parseNumber(mapped.factoring_percentage) ?? 0) : 0,
-        hire_date: mapped.hire_date ? (parseDate(mapped.hire_date) || new Date().toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+        hire_date: mapped.hire_date ? (parseDate(mapped.hire_date) || todayET()) : todayET(),
       } : null;
 
       return { rowNum: i + 2, mapped, status, messages, skip: false, driverInput };

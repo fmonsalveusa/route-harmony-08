@@ -1,3 +1,4 @@
+import { getISOWeek, getISOWeekYear } from '@/lib/dateUtils';
 import { useState, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useDispatcherDriverIds } from '@/hooks/useDispatcherDriverIds';
@@ -35,20 +36,9 @@ const AdminDashboard = () => {
   const { expenses } = useExpenses();
   const navigate = useNavigate();
 
-  // Calculate current ISO week number
-  const getCurrentWeek = () => {
-    const now = new Date();
-    const jan4 = new Date(now.getFullYear(), 0, 4);
-    const mondayOfWeek1 = new Date(jan4);
-    mondayOfWeek1.setDate(jan4.getDate() - ((jan4.getDay() + 6) % 7));
-    const diff = now.getTime() - mondayOfWeek1.getTime();
-    const weekNum = Math.floor(diff / (7 * 24 * 60 * 60 * 1000)) + 1;
-    return String(Math.min(weekNum, 52));
-  };
-
-  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const [year, setYear] = useState(String(getISOWeekYear(new Date())));
   const [month, setMonth] = useState('all');
-  const [week, setWeek] = useState(getCurrentWeek());
+  const [week, setWeek] = useState(String(getISOWeek(new Date())));
   const [dispatcherFilter, setDispatcherFilter] = useState('all');
   const [driverFilter, setDriverFilter] = useState('all');
   const [serviceTypeFilter, setServiceTypeFilter] = useState('all');
@@ -60,7 +50,8 @@ const AdminDashboard = () => {
     if (!l.pickup_date) return false;
     const d = new Date(l.pickup_date + 'T00:00:00');
 
-    if (year !== 'all' && d.getFullYear() !== Number(year)) return false;
+    // Con una semana elegida manda la semana: la 53 de 2026 termina el 3 de enero
+    if (year !== 'all' && week === 'all' && d.getFullYear() !== Number(year)) return false;
     if (month !== 'all' && (d.getMonth() + 1) !== Number(month)) return false;
     if (week !== 'all') {
       const yr = year !== 'all' ? Number(year) : new Date().getFullYear();
@@ -222,19 +213,9 @@ const DispatcherDashboard = () => {
     [allLoads, dispatcherDriverIds]
   );
 
-  const getCurrentWeek = () => {
-    const now = new Date();
-    const jan4 = new Date(now.getFullYear(), 0, 4);
-    const mondayOfWeek1 = new Date(jan4);
-    mondayOfWeek1.setDate(jan4.getDate() - ((jan4.getDay() + 6) % 7));
-    const diff = now.getTime() - mondayOfWeek1.getTime();
-    const weekNum = Math.floor(diff / (7 * 24 * 60 * 60 * 1000)) + 1;
-    return String(Math.min(weekNum, 52));
-  };
-
-  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const [year, setYear] = useState(String(getISOWeekYear(new Date())));
   const [month, setMonth] = useState('all');
-  const [week, setWeek] = useState(getCurrentWeek());
+  const [week, setWeek] = useState(String(getISOWeek(new Date())));
   const [driverFilter, setDriverFilter] = useState('all');
 
   if (loadsLoading || driversLoading || scopeLoading) {
@@ -249,7 +230,8 @@ const DispatcherDashboard = () => {
     if (driverFilter !== 'all' && l.driver_id !== driverFilter) return false;
     if (!l.pickup_date) return false;
     const d = new Date(l.pickup_date + 'T00:00:00');
-    if (year !== 'all' && d.getFullYear() !== Number(year)) return false;
+    // Con una semana elegida manda la semana: la 53 de 2026 termina el 3 de enero
+    if (year !== 'all' && week === 'all' && d.getFullYear() !== Number(year)) return false;
     if (month !== 'all' && (d.getMonth() + 1) !== Number(month)) return false;
     if (week !== 'all') {
       const yr = year !== 'all' ? Number(year) : new Date().getFullYear();

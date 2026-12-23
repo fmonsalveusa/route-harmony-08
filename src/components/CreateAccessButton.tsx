@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { KeyRound, Copy, Check, Loader2, ShieldCheck, Send } from 'lucide-react';
 import { toast } from 'sonner';
-import { generateDefaultPassword } from '@/lib/passwordUtils';
+import { getInitialPassword } from '@/lib/passwordUtils';
 
 type AccessRole = 'driver' | 'dispatcher' | 'investor';
 
@@ -25,7 +25,7 @@ export function CreateAccessButton({ name, email, phone, role, variant = 'row' }
   const [copied, setCopied] = useState(false);
   const [confirmResend, setConfirmResend] = useState(false);
   const [resending, setResending] = useState(false);
-  const password = generateDefaultPassword(name);
+  const [password, setPassword] = useState('');
 
   // Verificar si ya existe un usuario con ese email
   useEffect(() => {
@@ -52,6 +52,8 @@ export function CreateAccessButton({ name, email, phone, role, variant = 'row' }
     }
     setCreating(true);
     try {
+      const password = await getInitialPassword();
+      setPassword(password);
       const { data, error } = await supabase.functions.invoke('manage-user', {
         body: {
           action: 'create',
@@ -95,6 +97,8 @@ export function CreateAccessButton({ name, email, phone, role, variant = 'row' }
   const handleResend = async () => {
     setResending(true);
     try {
+      const password = await getInitialPassword();
+      setPassword(password);
       const { data, error } = await supabase.functions.invoke('manage-user', {
         body: { action: 'resend_access', email, password },
       });

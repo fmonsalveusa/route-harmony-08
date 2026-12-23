@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -96,7 +97,7 @@ export function useServiceLog(maintenanceId: string | null) {
       // No hay log anterior — resetear a estado inicial
       await supabase.from('truck_maintenance' as any)
         .update({
-          last_performed_at: new Date().toISOString().split('T')[0],
+          last_performed_at: todayET(),
           last_miles: 0,
           next_due_miles: intervalMiles || null,
           next_due_date: null,

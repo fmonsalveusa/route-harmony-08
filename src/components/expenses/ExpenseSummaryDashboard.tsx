@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -201,7 +202,7 @@ export function ExpenseSummaryDashboard({ expenses, trucks, drivers }: Props) {
       ];
     });
     const csv = [headers, ...rows].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    downloadFile(csv, 'text/csv', `Expenses_Export_${new Date().toISOString().split('T')[0]}.csv`);
+    downloadFile(csv, 'text/csv', `Expenses_Export_${todayET()}.csv`);
   };
 
   const exportToExcel = () => {
@@ -216,7 +217,7 @@ export function ExpenseSummaryDashboard({ expenses, trucks, drivers }: Props) {
       ];
     });
     const tsv = [headers, ...rows].map(r => r.join('\t')).join('\n');
-    downloadFile(tsv, 'application/vnd.ms-excel', `Expenses_${new Date().toISOString().split('T')[0]}.xls`);
+    downloadFile(tsv, 'application/vnd.ms-excel', `Expenses_${todayET()}.xls`);
   };
 
   const exportFuelReport = () => {
@@ -231,7 +232,7 @@ export function ExpenseSummaryDashboard({ expenses, trucks, drivers }: Props) {
       ];
     });
     const tsv = [headers, ...rows].map(r => r.join('\t')).join('\n');
-    downloadFile(tsv, 'application/vnd.ms-excel', `FuelReport_${new Date().toISOString().split('T')[0]}.xls`);
+    downloadFile(tsv, 'application/vnd.ms-excel', `FuelReport_${todayET()}.xls`);
   };
 
   const exportTruckBreakdown = () => {
@@ -242,7 +243,7 @@ export function ExpenseSummaryDashboard({ expenses, trucks, drivers }: Props) {
       r.other.toFixed(2), r.total.toFixed(2),
     ]);
     const tsv = [headers, ...rows].map(r => r.join('\t')).join('\n');
-    downloadFile(tsv, 'application/vnd.ms-excel', `TruckExpenseBreakdown_${new Date().toISOString().split('T')[0]}.xls`);
+    downloadFile(tsv, 'application/vnd.ms-excel', `TruckExpenseBreakdown_${todayET()}.xls`);
   };
 
   const downloadFile = (content: string, type: string, filename: string) => {

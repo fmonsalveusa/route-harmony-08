@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useState, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -774,7 +775,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
             if (r.type === 'broker' && r.name && r.amount > 0) {
               await supabase.from('expenses' as any).insert({
                 tenant_id,
-                expense_date: formData.pickupDate || new Date().toISOString().split('T')[0],
+                expense_date: formData.pickupDate || todayET(),
                 expense_type: 'commission',
                 category: 'broker_commission',
                 description: `Pago de Comisión a Broker "${r.name}"`,
@@ -804,7 +805,7 @@ export const LoadFormDialog = ({ open, onOpenChange, onSubmit, editLoad, dispatc
                     total_rate: grossRate,
                     status: 'pending',
                     source: 'rate_adjustment',
-                    payment_date: formData.deliveryDate || formData.pickupDate || new Date().toISOString().split('T')[0],
+                    payment_date: formData.deliveryDate || formData.pickupDate || todayET(),
                   } as any);
                   if (payError) console.error('payment insert error:', payError);
                 }

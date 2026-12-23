@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useCallback, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -83,7 +84,7 @@ export function useTenantSettings() {
     return updateSettings({
       diesel_price_per_gallon: price,
       diesel_price_source: 'manual',
-      diesel_price_updated_at: new Date().toISOString().split('T')[0],
+      diesel_price_updated_at: todayET(),
     });
   }, [updateSettings]);
 

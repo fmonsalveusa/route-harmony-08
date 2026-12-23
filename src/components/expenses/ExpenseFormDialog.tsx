@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,7 @@ interface Props {
 
 export function ExpenseFormDialog({ open, onOpenChange, onSubmit, trucks, drivers, editExpense }: Props) {
   const [form, setForm] = useState({
-    expense_date: new Date().toISOString().split('T')[0],
+    expense_date: todayET(),
     truck_id: '',
     expense_type: 'fuel',
     category: '',
@@ -58,7 +59,7 @@ export function ExpenseFormDialog({ open, onOpenChange, onSubmit, trucks, driver
       });
     } else {
       setForm({
-        expense_date: new Date().toISOString().split('T')[0],
+        expense_date: todayET(),
         truck_id: '', expense_type: 'fuel', category: '', description: '',
         amount: '', tax_amount: '', payment_method: 'fleet_card',
         vendor: '', location: '', odometer_reading: '', invoice_number: '', notes: '',
@@ -85,7 +86,7 @@ export function ExpenseFormDialog({ open, onOpenChange, onSubmit, trucks, driver
       return;
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayET();
     if (form.expense_date > today) {
       toast({ title: 'Invalid date', description: 'Date cannot be in the future', variant: 'destructive' });
       return;
@@ -137,7 +138,7 @@ export function ExpenseFormDialog({ open, onOpenChange, onSubmit, trucks, driver
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-2">
               <div>
                 <Label>Expense Date *</Label>
-                <Input type="date" value={form.expense_date} max={new Date().toISOString().split('T')[0]}
+                <Input type="date" value={form.expense_date} max={todayET()}
                   onChange={e => setForm({ ...form, expense_date: e.target.value })} />
               </div>
               <div>

@@ -1,5 +1,6 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Filter } from 'lucide-react';
+import { isoWeeksInYear } from '@/lib/dateUtils';
 
 interface FilterOption {
   id: string;
@@ -23,6 +24,7 @@ interface DashboardFiltersProps {
 }
 
 const currentYear = new Date().getFullYear();
+const weeksOf = (year: string) => isoWeeksInYear(year !== 'all' ? Number(year) : currentYear);
 const years = Array.from({ length: 5 }, (_, i) => String(currentYear - i));
 
 const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -35,7 +37,11 @@ export function DashboardFilters({
   return (
     <div className="flex flex-wrap gap-2 items-center">
       <Filter className="h-4 w-4 text-[#444746] dark:text-muted-foreground" />
-      <Select value={year} onValueChange={onYearChange}>
+      <Select value={year} onValueChange={v => {
+        onYearChange(v);
+        // La semana 53 no existe en todos los años
+        if (week !== 'all' && Number(week) > weeksOf(v)) onWeekChange(String(weeksOf(v)));
+      }}>
         <SelectTrigger className="w-[120px] h-9 text-xs rounded-full bg-white dark:bg-card shadow-none border-[#747775] dark:border-border">
           <SelectValue placeholder="Year" />
         </SelectTrigger>
@@ -61,7 +67,7 @@ export function DashboardFilters({
         </SelectTrigger>
         <SelectContent className="max-h-[300px]">
           <SelectItem value="all">All Weeks</SelectItem>
-          {Array.from({ length: 52 }, (_, i) => {
+          {Array.from({ length: weeksOf(year) }, (_, i) => {
             const weekNum = i + 1;
             const yr = Number(year !== 'all' ? year : currentYear);
             const jan4 = new Date(yr, 0, 4);

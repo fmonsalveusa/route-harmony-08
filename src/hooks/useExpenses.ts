@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { getTenantId } from '@/hooks/useTenantId';
 
 export interface DbExpense {
@@ -51,16 +52,12 @@ export interface CreateExpenseInput {
 const EXPENSES_QUERY_KEY = ['expenses'];
 
 async function fetchExpensesFromDb(): Promise<DbExpense[]> {
-  const { data, error } = await supabase
+  return fetchAllRows<DbExpense>((from, to, count) => supabase
     .from('expenses' as any)
-    .select('*')
-    .order('expense_date', { ascending: false });
-
-  if (error) {
-    console.error('Error fetching expenses:', error);
-    throw error;
-  }
-  return (data as any as DbExpense[]) ?? [];
+    .select('*', count)
+    .order('expense_date', { ascending: false })
+    .order('id')
+    .range(from, to));
 }
 
 export function useExpenses() {

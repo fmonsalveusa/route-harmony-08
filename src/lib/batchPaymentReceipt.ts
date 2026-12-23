@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import jsPDF from 'jspdf';
 import type { DbPayment } from '@/hooks/usePayments';
 import { loadPdfLogo } from './pdfLogoLoader';
@@ -16,7 +17,7 @@ export async function generateBatchPaymentReceipt(
   options?: { save?: boolean },
 ): Promise<{ blob: Blob; fileName: string }> {
   const doc = new jsPDF();
-  const rawDate = new Date().toISOString().split('T')[0];
+  const rawDate = todayET();
   const dateParts = rawDate.split('-');
   const date = `${dateParts[1]}/${dateParts[2]}/${dateParts[0]}`;
   const pageWidth = doc.internal.pageSize.getWidth();

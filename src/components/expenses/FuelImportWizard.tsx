@@ -1,3 +1,4 @@
+import { todayET } from '@/lib/dateUtils';
 import { useState, useMemo, useCallback } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -125,7 +126,7 @@ export function FuelImportWizard({ open, onOpenChange, onImport, trucks, drivers
   };
 
   const runValidation = () => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayET();
     const validated: ValidatedRow[] = rawRows.map((row, i) => {
       const rawDate = row[dateCol] || '';
       const rawUnit = row[unitCol] || '';

@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { getTenantId } from '@/hooks/useTenantId';
-import { getISOWeek } from '@/lib/dateUtils';
+import { getISOWeek, getISOWeekYear, todayET } from '@/lib/dateUtils';
 
 export interface DbPayment {
   id: string;
@@ -27,12 +28,13 @@ export function usePayments() {
   const fetchPayments = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      const data = await fetchAllRows<DbPayment>((from, to, count) => supabase
         .from('payments')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      setPayments((data as DbPayment[]) ?? []);
+        .select('*', count)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to));
+      setPayments(data);
     } catch (e: any) {
       console.error('Error fetching payments:', e);
     } finally {
@@ -60,7 +62,7 @@ export function usePayments() {
 
   const updatePaymentStatus = async (id: string, status: string) => {
     const updates: any = { status };
-    if (status === 'paid') updates.payment_date = new Date().toISOString().split('T')[0];
+    if (status === 'paid') updates.payment_date = todayET();
     const { error } = await supabase.from('payments').update(updates).eq('id', id);
     if (error) {
       toast({ title: 'Error', description: error.message, variant: 'destructive' });
@@ -296,7 +298,7 @@ async function applyRecurringDeductions(payments: any[], tenant_id: string | nul
         const alreadyApplied = (existing || []).some((adj: any) => {
           const adjDate = new Date(adj.created_at);
           if (ded.frequency === 'weekly') {
-            return getISOWeek(adjDate) === currentWeek && adjDate.getFullYear() === currentYear;
+            return getISOWeek(adjDate) === currentWeek && getISOWeekYear(adjDate) === getISOWeekYear(now);
           }
           // monthly
           return adjDate.getMonth() === currentMonth && adjDate.getFullYear() === currentYear;

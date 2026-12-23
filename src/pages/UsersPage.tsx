@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { StatusChipSelect, ACTIVE_STATUS_CHIPS } from '@/components/StatusChipSelect';
 import { supabase } from '@/integrations/supabase/client';
+import { getInitialPassword } from '@/lib/passwordUtils';
 import { useAuth } from '@/contexts/AuthContext';
 import { StatTiles, SolidStatusPill, TABLE_CARD, TABLE_HEAD_ROW, TABLE_ROW } from '@/components/StatTiles';
 import { UserFormDialog } from '@/components/UserFormDialog';
@@ -64,13 +65,15 @@ const UsersPage = () => {
   const [activeTab, setActiveTab] = useState('active');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Password compartido para todos los usuarios con rol driver.
-  // Se usa solo para copiar credenciales — no valida ni cambia nada en Auth.
-  const DRIVER_DEFAULT_PASSWORD = 'user2026';
-
-  const copyDriverCredentials = (u: UserRow) => {
-    const text = `Username: ${u.email}\npassword: ${DRIVER_DEFAULT_PASSWORD}`;
-    navigator.clipboard.writeText(text);
+  // Copia el usuario y la contraseña inicial (no valida ni cambia nada en Auth)
+  const copyDriverCredentials = async (u: UserRow) => {
+    try {
+      const password = await getInitialPassword();
+      await navigator.clipboard.writeText(`Username: ${u.email}\npassword: ${password}`);
+    } catch (e: any) {
+      toast.error(e.message || 'No se pudo copiar');
+      return;
+    }
     setCopiedId(u.id);
     toast.success('Credenciales copiadas');
     setTimeout(() => setCopiedId(null), 1500);
