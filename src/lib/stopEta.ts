@@ -59,7 +59,8 @@ function parseClock(s: string): number | null {
 
 function appointmentAt(date: string | null | undefined, time: string | null | undefined, tz: string, which: 'first' | 'last'): Date | null {
   if (!date) return null;
-  const clocks = (time || '').match(/\b\d{4}\b|\d{1,2}(:\d{2})?\s*(AM|PM|A\b|P\b)?/gi) || [];
+  // "15:00:00 EST" → "15:00 EST": sin esto los segundos se leían como otra hora (00 = medianoche)
+  const clocks = (time || '').replace(/(\d{1,2}:\d{2}):\d{2}/g, '$1').match(/\b\d{4}\b|\d{1,2}(:\d{2})?\s*(AM|PM|A\b|P\b)?/gi) || [];
   const mins = clocks.map(parseClock).filter((x): x is number => x != null);
   if (mins.length === 0) return null;
   const at = which === 'first' ? mins[0] : mins[mins.length - 1];

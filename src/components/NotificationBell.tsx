@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Bell, BellRing, BellOff, CheckCheck, MapPin, Camera, Truck, Package, UserPlus, Wrench, Mail, MailWarning, FileSignature, MessageCircle, MapPinOff, BookX } from 'lucide-react';
+import { Bell, BellRing, BellOff, CheckCheck, MapPin, Camera, Truck, Package, UserPlus, Wrench, Mail, MailWarning, FileSignature, MessageCircle, MapPinOff, BookX, Timer } from 'lucide-react';
 import { useNotifications } from '@/hooks/useNotifications';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ const typeIcons: Record<string, typeof Bell> = {
   whatsapp_message: MessageCircle,
   gps_alert: MapPinOff,
   eld_alert: BookX,
+  detention_alert: Timer,
 };
 
 const typeColors: Record<string, string> = {
@@ -37,6 +38,7 @@ const typeColors: Record<string, string> = {
   whatsapp_message: 'text-[#188038]',
   gps_alert: 'text-amber-500',
   eld_alert: 'text-red-500',
+  detention_alert: 'text-red-500',
 };
 
 /** 'default' = nunca se aceptaron, 'denied' = bloqueadas en el navegador */
@@ -77,6 +79,8 @@ export const NotificationBell = () => {
       openSignalNotice(n);
     } else if (n.type === 'whatsapp_message') {
       navigate('/crm');
+    } else if (n.type === 'detention_alert' && n.load_id) {
+      navigate(`/loads?openLoad=${n.load_id}`);
     } else if (n.load_id) {
       navigate(`/loads`);
     }

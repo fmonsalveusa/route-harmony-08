@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { isSignalNotice, openSignalNotice } from '@/components/DriverSignalDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X, ChevronDown, ChevronUp, MapPin, Camera, Truck, Bell, UserPlus, Wrench, Package, Mail, MailWarning, FileSignature, MessageCircle, MapPinOff, BookX } from 'lucide-react';
+import { X, ChevronDown, ChevronUp, MapPin, Camera, Truck, Bell, UserPlus, Wrench, Package, Mail, MailWarning, FileSignature, MessageCircle, MapPinOff, BookX, Timer } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
 interface LiveToast {
@@ -22,7 +22,7 @@ interface LiveToast {
 // Las que piden acción se quedan hasta que las cierren; las demás se van solas
 const STICKY_TYPES = new Set([
   'whatsapp_message', 'document_signed', 'pod_uploaded', 'new_driver_onboarded',
-  'maintenance', 'broker_email_failed', 'broker_email_thread', 'gps_alert', 'eld_alert',
+  'maintenance', 'broker_email_failed', 'broker_email_thread', 'gps_alert', 'eld_alert', 'detention_alert',
 ]);
 const AUTO_CLOSE_MS = 20_000;
 
@@ -41,6 +41,7 @@ const typeIcons: Record<string, typeof Bell> = {
   whatsapp_message: MessageCircle,
   gps_alert: MapPinOff,
   eld_alert: BookX,
+  detention_alert: Timer,
 };
 
 const typeColors: Record<string, string> = {
@@ -58,6 +59,7 @@ const typeColors: Record<string, string> = {
   whatsapp_message: 'text-[#188038]',
   gps_alert: 'text-amber-500',
   eld_alert: 'text-red-500',
+  detention_alert: 'text-red-500',
 };
 
 // Request browser notification permission on mount

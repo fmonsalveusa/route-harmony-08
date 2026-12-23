@@ -7,6 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { driverConnections, hos247, levelEldUnits, markConnection, routeOne, type EldCreds } from "../_shared/eld.ts";
 import { motiveVehicles } from "../_shared/motive.ts";
 import { checkSignalAlerts, type EldReading } from "./alerts.ts";
+import { checkDetentionAlerts } from "./detentionAlerts.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -157,6 +158,7 @@ async function sync(supabase: any, dryAlerts = false) {
   }
   let alerts: unknown[] = [];
   try { alerts = await checkSignalAlerts(supabase, eldByDriver, miles, dryAlerts); } catch (e) { errors.push(`avisos: ${errMsg(e)}`); }
+  try { alerts = alerts.concat(await checkDetentionAlerts(supabase, dryAlerts)); } catch (e) { errors.push(`detention: ${errMsg(e)}`); }
   return { saved, errors, alerts };
 }
 

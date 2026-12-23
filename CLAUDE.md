@@ -294,6 +294,7 @@ Solo los ve el equipo (popup + campanita); al driver NO se le manda nada automá
 - Los crea `supabase/functions/eld-location/alerts.ts` (cada 2 min), máximo uno de cada tipo por driver al día (`driver_signal_alerts`). El driver va en `notifications.subject_driver_id`, nunca en `driver_id` (con ese la app del driver lo leería).
 - `gps_alert`: carga activa y la app sin enviar 1 h con el camión rodando según el libro; o 2 h sin ninguna señal si tiene parada hoy (4 h si no). De 6 AM a 9 PM; no avisa si está en el sitio o si el libro lo ubica en el mismo lugar.
 - `eld_alert`: la app lo muestra a más de 5 millas de la última lectura del libro y el libro lleva 45+ min sin reportar.
+- `detention_alert` (2026-12-23, `eld-location/detentionAlerts.ts`): driver con 1:30 h en una parada (llegada marcada, sin salida), una sola vez por parada; clic abre la carga. **Los reclamos de detention los hace el equipo a mano** (negocian con el broker): no automatizarlos. Las reglas están copiadas en `_shared/detention.ts` desde `src/lib/detention.ts` y `stopEta.ts`.
 - Probar sin crear avisos: body `{"dry_alerts":true}`.
 - **Por qué se corta el GPS:** en iPhone, cerrar la app deslizándola detiene la ubicación; en Android sigue aunque la deslicen, salvo que el teléfono la apague por batería o la fuercen a cerrar.
 
