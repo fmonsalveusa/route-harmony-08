@@ -206,7 +206,7 @@ DAT Driver Tabs se instala desde la Chrome Web Store (se actualiza sola). El Asi
 
 2. **Fotos en paradas con la misma dirección** — Resuelto el 2026-12-23 (las paradas conservan su `id`).
 
-3. **Fotos desaparecidas en algunas cargas** — Causa encontrada y corregida el 2026-12-23: al editar se recreaban las paradas y algunos `pod_documents` quedaban con el `stop_id` viejo. Hay 290 así, casi todos de abril a agosto de 2026 (siguen en la tabla, no se ven en la carga).
+3. **Fotos desaparecidas en algunas cargas** — Causa encontrada y corregida el 2026-12-23: al editar se recreaban las paradas y algunos `pod_documents` quedaban con el `stop_id` viejo. Se recuperaron 221 archivos en 59 cargas (los que no decían de qué parada eran salen en la primera). Los archivos subidos antes del 2026-04-20 no están en Storage (solo queda el registro en `pod_documents`, ~680): no se pueden mostrar.
 
 4. **Optimización useLoads** — Pendientes técnicos: quitar `route_geometry` del select, optimizar realtime con cache local, `WeeklyRatesChart` cachear 9 semanas previas.
 
