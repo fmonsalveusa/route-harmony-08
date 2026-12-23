@@ -26,6 +26,7 @@ const paymentPill = (status: string) => (
 );
 import { generatePaymentReceipt, type DispatcherLoadItem } from '@/lib/paymentReceipt';
 import { sendReceiptWhatsApp, type ReceiptSendResult } from '@/lib/sendReceiptWhatsApp';
+import { PayPersonDialog, type PaidItem } from '@/components/payments/PayPersonDialog';
 import { generateBatchPaymentReceipt } from '@/lib/batchPaymentReceipt';
 import { fetchAllRows } from '@/lib/fetchAllRows';
 import { supabase } from '@/integrations/supabase/client';
@@ -327,6 +328,48 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
     }));
   };
 
+  // "Pagar todo": pendientes agrupados por persona (por nombre, igual que el pago en lote)
+  const [payPerson, setPayPerson] = useState<{ name: string; payments: DbPayment[] } | null>(null);
+  const pendingByPerson = useMemo(() => {
+    const groups = new Map<string, { name: string; payments: DbPayment[] }>();
+    for (const p of allPayments) {
+      if (p.recipient_type !== type || p.status !== 'pending') continue;
+      const key = (p.recipient_name || '').trim().toLowerCase();
+      const g = groups.get(key) ?? { name: (p.recipient_name || '').trim(), payments: [] };
+      g.payments.push(p);
+      groups.set(key, g);
+    }
+    return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [allPayments, type]);
+
+  // Ya quedaron en Paid: recibo (detallado si es uno solo) y envío al grupo de WhatsApp
+  const handlePersonPaid = async (items: PaidItem[]) => {
+    const first = items[0].payment;
+    const amount = items.reduce((s, i) => s + i.finalAmount, 0);
+    toast({ title: `${items.length === 1 ? '1 pago marcado' : `${items.length} pagos marcados`} como Paid`, description: first.recipient_name });
+    setAdjRefresh(r => r + 1);
+    void refetch();
+    try {
+      if (!(await confirmReceiptSend(first, amount))) return;
+      const receipt = items.length === 1
+        ? await handleGenerateReceipt(first, { save: false })
+        : await generateBatchPaymentReceipt(first.recipient_name, first.recipient_type, items, undefined, { save: false });
+      notifyReceiptResult(await sendReceiptWhatsApp({
+        recipientType: first.recipient_type,
+        recipientId: first.recipient_id,
+        recipientName: first.recipient_name,
+        blob: receipt.blob,
+        fileName: receipt.fileName,
+        kind: items.length > 1 || first.recipient_type === 'dispatcher' ? 'batch' : 'single',
+        amount,
+        loadReference: items.length === 1 ? first.load_reference : undefined,
+        count: items.length > 1 ? items.length : undefined,
+      }));
+    } catch (e: any) {
+      toast({ title: 'El pago quedó en Paid, pero falló el recibo', description: e.message, variant: 'destructive' });
+    }
+  };
+
   const handleBatchPayAndReceipt = async () => {
     if (!canBatchPay) {
       toast({ title: 'Error', description: 'Select payments from the same beneficiary.', variant: 'destructive' });
@@ -434,6 +477,31 @@ const PaymentsSection = ({ type, refreshKey, onCreateManual, createLabel = 'Crea
           )}
         </div>
       </Tabs>
+
+      {statusFilter === 'pending' && pendingByPerson.length > 0 && (
+        <div className="rounded-3xl border border-[#e3e3e3] dark:border-border bg-white dark:bg-card p-4">
+          <p className="text-[15px] font-medium text-[#1f1f1f] dark:text-foreground mb-2">Pendiente por persona</p>
+          <div className="grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
+            {pendingByPerson.map(g => (
+              <div key={g.name} className="flex items-center gap-3 py-1.5">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate">{g.name}</p>
+                  <p className="text-xs text-[#444746] dark:text-muted-foreground">
+                    {g.payments.length} {g.payments.length === 1 ? 'pago' : 'pagos'} · ${g.payments.reduce((s, p) => s + Number(p.amount) + (adjMap[p.id] || 0), 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                </div>
+                <Button size="sm" className="h-8 rounded-full px-4 bg-[#0b57d0] hover:bg-[#0842a0] text-white font-medium shadow-none" onClick={() => setPayPerson(g)}>
+                  {g.payments.length === 1 ? 'Pagar' : 'Pagar todo'}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {payPerson && (
+        <PayPersonDialog name={payPerson.name} payments={payPerson.payments}
+          onClose={() => { setPayPerson(null); setAdjRefresh(r => r + 1); void refetch(); }} onPaid={handlePersonPaid} />
+      )}
 
       {/* Search & Filters */}
       <div className="flex flex-wrap items-center gap-2">

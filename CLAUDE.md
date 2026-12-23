@@ -273,6 +273,13 @@ Botón **"Historial"** arriba a la izquierda del mapa de Tracking (`src/componen
 - **"Hoy" = `todayET()`**, nunca `new Date().toISOString()` (de noche da el día siguiente). Excepción: `daily_search_status` en Tracking y `dat-driver-info` usan los dos la fecha UTC; si se cambia uno, cambiar el otro.
 - **Semanas:** usar `getISOWeek`, `getISOWeekYear` e `isoWeeksInYear` de `dateUtils` (2026 tiene 53 semanas).
 
+## Payments: descuentos y "Pagar todo" (2026-12-23)
+
+- **Bank fee $1:** deducción recurrente `per_load` (Payments → Recurring Deductions), una por cada PAGO (3 pagos = $3). La pone el trigger `apply_recurring_deductions_to_payment` al crearse el pago. Activar/desactivar por persona ahí mismo.
+- **Seguro semanal:** frecuencia `ask_weekly` ("Semanal: preguntar al pagar"). NUNCA se descuenta solo (decisión de Fran, para no cobrar semanas injustas): al pagar sale un interruptor apagado que dice si trabajó la semana ANTERIOR (la que se cobra) y si ya se le cobró. Si no trabajó, no se puede cobrar.
+- **"Pendiente por persona"** (pestaña Pending) → `PayPersonDialog.tsx`: detalle con descuentos, un solo recibo al grupo de WhatsApp. Un dispatcher pregunta antes de enviar.
+- En Recurring Deductions el investor va con el id de `investors` (antes se guardaba el del driver y nunca se aplicaba).
+
 ## Avisos de GPS y libro electrónico (2026-12-16)
 
 Solo los ve el equipo (popup + campanita); al driver NO se le manda nada automático (decisión de Fran). Al hacer clic se abre `DriverSignalDialog.tsx`: mensaje editable y botón "Avisar al driver" (su grupo de WhatsApp), Llamar o Tracking.

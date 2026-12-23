@@ -25,6 +25,8 @@ const FREQUENCIES = [
   { value: 'per_load', label: 'Per Load' },
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
+  // Seguro semanal: no se descuenta solo, se decide en "Pagar todo"
+  { value: 'ask_weekly', label: 'Semanal: preguntar al pagar' },
 ];
 
 interface RecipientOption {
@@ -51,12 +53,14 @@ export function RecurringDeductionDialog({ open, onOpenChange }: Props) {
     if (!open) return;
     (async () => {
       const opts: RecipientOption[] = [];
-      const { data: driversData } = await supabase.from('drivers').select('id, name, investor_name');
+      const { data: driversData } = await supabase.from('drivers').select('id, name');
       for (const d of (driversData as any[]) || []) {
         opts.push({ id: d.id, name: d.name, type: 'driver' });
-        if (d.investor_name) {
-          opts.push({ id: d.id, name: d.investor_name, type: 'investor' });
-        }
+      }
+      // Los pagos de investor llevan el id del investor (con el del driver nunca se aplicaban)
+      const { data: investorsData } = await supabase.from('investors').select('id, name');
+      for (const d of (investorsData as any[]) || []) {
+        opts.push({ id: d.id, name: d.name, type: 'investor' });
       }
       const { data: dispatchersData } = await supabase.from('dispatchers').select('id, name');
       for (const d of (dispatchersData as any[]) || []) {
@@ -103,7 +107,7 @@ export function RecurringDeductionDialog({ open, onOpenChange }: Props) {
       amount: Number(amount),
       frequency,
       reason,
-      effective_from: effectiveFrom.toISOString().split('T')[0],
+      effective_from: format(effectiveFrom, 'yyyy-MM-dd'),
     };
 
     const ok = editingId
@@ -124,7 +128,7 @@ export function RecurringDeductionDialog({ open, onOpenChange }: Props) {
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto rounded-[28px] border-0 bg-[#f8fafd] dark:bg-background [&_label]:text-xs [&_label]:font-medium [&_label]:text-[#444746] dark:[&_label]:text-muted-foreground [&_input]:rounded-lg [&_input]:shadow-none [&_input]:bg-white dark:[&_input]:bg-card [&_input]:border-[#c4c7c5] dark:[&_input]:border-border [&_input:focus-visible]:ring-1 [&_input:focus-visible]:ring-[#0b57d0] [&_input:focus-visible]:border-[#0b57d0] [&_button[role=combobox]]:rounded-lg [&_button[role=combobox]]:shadow-none [&_button[role=combobox]]:bg-white dark:[&_button[role=combobox]]:bg-card [&_button[role=combobox]]:border-[#c4c7c5] dark:[&_button[role=combobox]]:border-border [&_textarea]:rounded-lg [&_textarea]:shadow-none [&_textarea]:bg-white dark:[&_textarea]:bg-card [&_textarea]:border-[#c4c7c5]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[22px] leading-7 font-normal text-[#1f1f1f] dark:text-foreground"><RefreshCw className="h-5 w-5" /> Recurring Deductions</DialogTitle>
-          <DialogDescription>Configure automatic deductions applied to driver/investor payments.</DialogDescription>
+          <DialogDescription>Per Load, Weekly y Monthly se descuentan solos al crearse el pago. "Preguntar al pagar" nunca se descuenta solo: lo decides en Pagar todo.</DialogDescription>
         </DialogHeader>
 
         {!showForm && (
